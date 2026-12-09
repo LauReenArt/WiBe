@@ -9,7 +9,7 @@
 <body>
 <a class="sprung" href="#inhalt">Zum Inhalt</a>
 <header class="kopf">
-  <div class="marke"><span class="logo" aria-hidden="true">W</span><div><strong>WiBe</strong><small id="katalogname"></small></div></div>
+  <div class="marke"><span class="logo" aria-hidden="true">W</span><div><strong>WiBe <span id="version" class="version"></span></strong><small id="katalogname"></small></div></div>
   <div class="projekt"><span id="projekttitel"></span><small id="speicherstatus">Wird automatisch im Browser gespeichert</small></div>
   <nav class="aktionen" aria-label="Datei">
     <button class="btn" data-aktion="neu">Neu</button>
@@ -23,6 +23,7 @@
   <nav class="navigation" aria-label="Arbeitsschritte"><ol id="schritte"></ol></nav>
   <main id="inhalt" tabindex="-1"></main>
 </div>
+<script src="version.js"></script>
 <script src="katalog-wibe50.js"></script>
 <script src="xlsx.js"></script>
 <script src="app.js"></script>

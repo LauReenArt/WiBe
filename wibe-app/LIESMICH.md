@@ -43,7 +43,13 @@ und macOS gleich.
 ## Weitergeben
 
 Den ganzen Ordner `wibe-app` kopieren (z. B. als ZIP). Erforderlich sind:
-`index.html`, `app.js`, `xlsx.js`, `styles.css`, `katalog-wibe50.js`.
+`index.html`, `app.js`, `xlsx.js`, `styles.css`, `katalog-wibe50.js`, `version.js`.
 
 `katalog-wibe50.js` wird mit `../werkzeuge/katalog_konvertieren.py` aus der Katalog-XML des
 WiBe-Kalkulators erzeugt.
+
+## Version und Entwicklungslog
+
+Die Versionsnummer steht in `version.js`, wird im Kopf der App angezeigt und landet in
+`.wibe.json` und im Excel-Export. Änderungen mit Zeitstempel stehen in `../ENTWICKLUNGSLOG.md`;
+neue Einträge legt `../werkzeuge/log.py` an (Aufruf siehe dort).

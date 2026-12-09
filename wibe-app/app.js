@@ -1035,7 +1035,7 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   }
   function dateiSpeichern() {
-    herunterladen(new Blob([JSON.stringify(S, null, 1)], { type: "application/json" }), dateiname(".wibe.json"));
+    herunterladen(new Blob([JSON.stringify({ ...S, appVersion: window.WIBE_VERSION }, null, 1)], { type: "application/json" }), dateiname(".wibe.json"));
   }
   $("#dateiwahl").addEventListener("change", async (ev) => {
     const f = ev.target.files[0];
@@ -1181,7 +1181,7 @@
     [["Behörde / OE", p.behoerde], ["Projektleitung", p.projektleiter], ["Bearbeitung", p.bearbeiter], ["Kurzbeschreibung", p.bezeichnung],
       ["Kriterienkatalog", K.name], ["Betrachtungszeitraum", `${J[0]}–${J.at(-1)}`], ["Bezugsjahr", +p.basisjahr || jetzt],
       ["Kalkulationszinssatz", { v: zins(), s: "prozent" }], ["Abzinsung", p.abzinsung ? "ja" : "nein"],
-      ["Erstellt am", new Date().toLocaleDateString("de-DE")]].forEach(([a, b]) => u.push([{ v: a, s: "fett" }, b]));
+      ["Erstellt am", new Date().toLocaleDateString("de-DE")], ["Erstellt mit", "WiBe-App " + window.WIBE_VERSION]].forEach(([a, b]) => u.push([{ v: a, s: "fett" }, b]));
     u.push([]);
     u.push(["Kennwert", ...S.alternativen.map((a) => a.name)].map((v) => ({ v, s: "kopf" })));
     const kw = K.kennwerte;
@@ -1208,6 +1208,7 @@
 
   // ---------- Start ----------
   $("#katalogname").textContent = K.name;
+  $("#version").textContent = "v" + window.WIBE_VERSION;
   neuBerechnen();
   window.addEventListener("beforeunload", () => { try { localStorage.setItem(SPEICHER_SCHLUESSEL, JSON.stringify(S)); } catch (e) {} });
   render();

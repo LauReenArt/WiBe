@@ -357,3 +357,6 @@ input.zahl.fehler { background: var(--warn-hell); box-shadow: inset 3px 0 0 var(
   .rahmen { display: block; }
   .karte { box-shadow: none; break-inside: avoid; }
 }
+
+/* Versionsnummer */
+.version { font-size: .72rem; font-weight: 500; color: var(--leise); background: #eef1f5; padding: 1px 6px; border-radius: 8px; margin-left: 4px; vertical-align: 1px; }
