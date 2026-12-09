@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WiBe</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<a class="sprung" href="#inhalt">Zum Inhalt</a>
+<header class="kopf">
+  <div class="marke"><span class="logo" aria-hidden="true">W</span><div><strong>WiBe</strong><small id="katalogname"></small></div></div>
+  <div class="projekt"><span id="projekttitel"></span><small id="speicherstatus">Wird automatisch im Browser gespeichert</small></div>
+  <nav class="aktionen" aria-label="Datei">
+    <button class="btn" data-aktion="neu">Neu</button>
+    <button class="btn" data-aktion="oeffnen">Öffnen …</button>
+    <button class="btn" data-aktion="speichern" title="Projekt als .wibe.json-Datei sichern">Speichern</button>
+    <button class="btn primaer" data-aktion="excel">Excel-Export</button>
+    <input type="file" id="dateiwahl" accept=".json,.wibe.json,application/json" hidden>
+  </nav>
+</header>
+<div class="rahmen">
+  <nav class="navigation" aria-label="Arbeitsschritte"><ol id="schritte"></ol></nav>
+  <main id="inhalt" tabindex="-1"></main>
+</div>
+<script src="katalog-wibe50.js"></script>
+<script src="xlsx.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
