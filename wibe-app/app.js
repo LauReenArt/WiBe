@@ -49,7 +49,7 @@
   }
 
   let S = laden() || neuesProjekt();
-  const ui = { schritt: "projekt", alt: 0, anteil: "hw", hilfe: null };
+  const ui = { schritt: "projekt", alt: 0, anteil: "hw", hilfe: null, notiz: null };
 
   function laden() {
     try { const t = localStorage.getItem(SPEICHER_SCHLUESSEL); return t ? pruefen(JSON.parse(t)) : null; } catch (e) { return null; }
@@ -302,7 +302,8 @@
     if (s.id === "g1" || s.id === "g2") {
       const kr = alleKriterien(s.gruppe);
       const n = alts.reduce((a, alt) => a + kr.filter((k) => hatWerte(alt, k.nr)).length, 0);
-      return { text: n ? n + " Positionen erfasst" : "noch leer", ok: n > 0 };
+      const m = alts.reduce((a, alt) => a + kr.filter((k) => notizVon(alt, k.nr).trim()).length, 0);
+      return { text: n ? n + " Positionen erfasst" + (m ? ` · ${m} Notiz${m === 1 ? "" : "en"}` : "") : "noch leer", ok: n > 0 };
     }
     if (s.id === "q" || s.id === "e") {
       const b = alts.reduce((a, alt) => a + punkte(alt, s.gruppe).bewertet, 0);
@@ -324,7 +325,7 @@
   }
 
   function geheZu(id) {
-    ui.schritt = id; ui.hilfe = null;
+    ui.schritt = id; ui.hilfe = null; ui.notiz = null;
     render();
     window.scrollTo(0, 0);
     $("#inhalt").focus({ preventScroll: true });
@@ -344,6 +345,53 @@
   }
 
   // ---------- Seiten ----------
+  // ---------- Notizen ----------
+  // Je Alternative und Kriterium eine Notiz (alt.n[nr]), dazu eine Notiz je Alternative (alt.notiz) und je Projekt (projekt.notiz).
+  const notizVon = (alt, nr) => (alt.n && alt.n[nr]) || "";
+  const SCHRITT_VON_NR = { 1: "g1", 2: "g2", 3: "q", 4: "e" };
+  function notizBereich(c, alt, sp) {
+    // Notizbereich eines Kriteriums: Editor (geöffnet), Vorschau (Notiz vorhanden) oder nichts. sp: Spaltenzahl in Tabellen, sonst null.
+    const text = notizVon(alt, c.nr), offen = ui.notiz === c.nr;
+    let inhalt = "";
+    if (offen) {
+      inhalt = `<label class="notizfeld"><span>Notiz zu ${h(c.nr)} ${h(c.titel)} · ${h(alt.name)}</span>
+        <textarea data-notiz="${h(c.nr)}" rows="4" placeholder="Eigene Gedanken, Annahmen, Herleitung der Zahl, offene Fragen …">${h(text)}</textarea></label>
+        <div class="notiz-aktionen"><span class="hinweis klein">Wird automatisch gespeichert und im Excel-Export auf dem Blatt „Notizen“ ausgegeben.</span>
+        <button class="btn klein" data-notizedit="${h(c.nr)}">Fertig</button></div>`;
+    } else if (text) {
+      inhalt = `<button class="notizanzeige" data-notizedit="${h(c.nr)}" title="Notiz bearbeiten"><span class="notiz-i" aria-hidden="true">✎</span><span class="notiz-text">${h(text)}</span></button>`;
+    } else if (!sp) {
+      inhalt = `<button class="link notiz-neu" data-notizedit="${h(c.nr)}">+ Notiz / Begründung</button>`;
+    } else return "";
+    return sp ? `<tr class="notiz${offen ? " offen" : ""}"><td colspan="${sp}">${inhalt}</td></tr>` : `<div class="notiz${offen ? " offen" : ""}">${inhalt}</div>`;
+  }
+
+  function notizenUebersicht() {
+    const posten = [];
+    if (S.projekt.notiz && S.projekt.notiz.trim()) posten.push({ art: "Projekt", titel: S.projekt.name || "Projekt", text: S.projekt.notiz, gehe: "projekt" });
+    S.alternativen.forEach((a, i) => { if (a.notiz && a.notiz.trim()) posten.push({ art: "Alternative", titel: a.name, text: a.notiz, gehe: "alternativen" }); });
+    let erfasst = 0, mitNotiz = 0;
+    const nrKey = (nr) => nr.split(".").map((x) => String(x).padStart(3, "0")).join(".");
+    S.alternativen.forEach((a, i) => {
+      const monet = MONETAER.filter((k) => hatWerte(a, k.nr)).map((k) => k.nr);
+      const qual = QUALITATIV.flatMap(alleKriterien).filter((k) => a.p[k.nr] !== undefined && a.p[k.nr] !== null).map((k) => k.nr);
+      [...monet, ...qual].forEach((nr) => { erfasst++; if (notizVon(a, nr).trim()) mitNotiz++; });
+      Object.keys(a.n || {}).filter((nr) => a.n[nr].trim()).sort((x, y) => nrKey(x).localeCompare(nrKey(y))).forEach((nr) => {
+        const k = findeKnoten(nr);
+        posten.push({ art: "Kriterium", titel: `${nr} ${k ? k.titel : ""}`, alt: a.name, ai: i, nr, text: a.n[nr] });
+      });
+    });
+    return { posten, erfasst, mitNotiz };
+  }
+  function notizenKarte() {
+    const { posten, erfasst, mitNotiz } = notizenUebersicht();
+    const kopf = erfasst ? `<p class="untertitel">${mitNotiz} von ${erfasst} erfassten Kriterien haben eine Notiz. Notizen halten fest, wie ein Betrag oder eine Punktzahl zustande kam – das hilft bei Rückfragen und beim Prüfen.</p>` : "";
+    return `<section class="karte"><h2>Notizen</h2>${kopf}${posten.length ? `<div class="notizliste">${posten.map((x) => `<div class="notizposten">
+        <div class="np-kopf"><span class="np-art">${h(x.art)}</span><strong>${h(x.titel)}</strong>${x.alt ? `<span class="np-alt">${h(x.alt)}</span>` : ""}
+          ${x.nr ? `<button class="link" data-notizgehe="${h(x.nr)}" data-i="${x.ai}">bearbeiten</button>` : `<button class="link" data-schritt="${x.gehe}">bearbeiten</button>`}</div>
+        <p>${h(x.text).replace(/\n/g, "<br>")}</p></div>`).join("")}</div>` : `<p class="hinweis klein">Noch keine Notizen. Sie lassen sich bei jedem Kriterium über das Stiftsymbol ✎ bzw. „+ Notiz“, bei jeder Alternative und im Projekt eintragen.</p>`}</section>`;
+  }
+
   function seiteProjekt() {
     const p = S.projekt;
     const feld = (key, label, hinweis = "", typ = "text", extra = "") =>
@@ -368,6 +416,9 @@
       <label class="feld schalter"><input type="checkbox" data-projekt="abzinsung" ${p.abzinsung ? "checked" : ""}><span>Beträge abzinsen (Kapitalwertmethode)</span></label>
     </div>
     <p class="hinweis">Betrachtet werden die Jahre <strong>${jahre()[0]}–${jahre().at(-1)}</strong>.</p></section>
+    <section class="karte"><h2>Notizen zum Projekt</h2>
+      <label class="feld"><span>Hintergrund, Annahmen, offene Fragen</span><textarea data-projekt="notiz" rows="5" placeholder="Worum geht es, welche Annahmen liegen allen Alternativen zugrunde, was ist noch zu klären?">${h(p.notiz)}</textarea>
+        <small>Die Notiz erscheint auf dem Excel-Blatt „Notizen“ und in der Übersicht.</small></label></section>
     ${weiterZurueck()}`;
   }
 
@@ -391,7 +442,7 @@
       }).join("");
       return `<tr class="rw-erste" data-rwid="${r.id}">
         <td rowspan="2"><input class="rw-name" data-rw="${r.id}" data-rwfeld="name" value="${h(r.name)}" aria-label="Name" spellcheck="false" autocomplete="off"></td>
-        <td rowspan="2"><input data-rw="${r.id}" data-rwfeld="bezeichnung" value="${h(r.bezeichnung)}" aria-label="Bezeichnung" placeholder="Wofür steht der Wert?"></td>
+        <td rowspan="2"><input data-rw="${r.id}" data-rwfeld="bezeichnung" value="${h(r.bezeichnung)}" aria-label="Bezeichnung" placeholder="Wofür steht der Wert?" title="${h(r.quelle ? "Quelle: " + r.quelle : "")}"></td>
         <td rowspan="2"><input class="rw-einheit" data-rw="${r.id}" data-rwfeld="einheit" value="${h(r.einheit)}" aria-label="Einheit" placeholder="€"></td>
         <td class="anteil"><span class="anteil-tag hw" title="haushaltswirksam">hw</span></td>
         ${werte("hw")}
@@ -403,19 +454,21 @@
     }).join("");
     const beispiel = S.richtwerte[0] ? S.richtwerte[0].name : "PK_gD";
     return `<header class="seitenkopf"><h1>Richtwerte</h1>
-      <p>Richtwerte sind benannte Beträge, zum Beispiel Personalkostensätze aus dem Rundschreiben des BMF.
+      <p>Richtwerte sind benannte Beträge, zum Beispiel Personalkostensätze aus dem Rundschreiben des BMF (die <strong>Vorlage Bund PSK 2025</strong> trägt sie samt Werten ein).
       In jeder Betragszelle können Sie sie in Formeln verwenden, etwa <code>=${h(beispiel)}*0,5</code> für eine halbe Stelle.
       Jeder Richtwert hat getrennte Werte für <strong>haushaltswirksam (hw)</strong> und <strong>nicht haushaltswirksam (nhw)</strong>:
       In einer Formel gilt automatisch der Satz des Anteils, in dessen Zelle sie steht.
       Ändert sich ein Satz, rechnen alle Formeln automatisch neu.</p></header>
       <section class="karte tabelle-karte">
         <div class="karte-kopf"><h2>Richtwerte dieses Projekts</h2>
-          <div class="knopfgruppe"><button class="btn" data-aktion="rw-vorlage" title="Fügt Namen für die üblichen Kostensätze ein – die Beträge tragen Sie selbst ein">Vorlage Kostensätze einfügen</button>
+          <div class="knopfgruppe"><button class="btn" data-aktion="rw-bund" title="Personal- und Sachkostensätze der Bundesverwaltung (BMF) mit Werten einfügen">Vorlage Bund PSK 2025 …</button>
+          <button class="btn" data-aktion="rw-vorlage" title="Fügt Namen für die üblichen Kostensätze ein – die Beträge tragen Sie selbst ein">Leere Vorlage einfügen</button>
           <button class="btn primaer" data-aktion="rw-neu">+ Richtwert</button></div></div>
         ${S.richtwerte.length ? `<div class="scroll"><table class="erfassung richtwerte">
           <thead><tr><th scope="col" class="krsp">Name in Formeln</th><th scope="col" class="links">Bezeichnung</th><th scope="col" class="links">Einheit</th><th scope="col" class="links" title="haushaltswirksam / nicht haushaltswirksam">Anteil</th>
             ${J.map((j) => `<th scope="col">${j}</th>`).join("")}<th scope="col" title="Anzahl der Formeln, die diesen Richtwert verwenden">Verwendet</th><th></th></tr></thead>
           <tbody>${zeilen}</tbody></table></div>
+          ${(() => { const q = [...new Set(S.richtwerte.map((r) => r.quelle).filter(Boolean))]; return q.length ? `<p class="hinweis klein innen"><strong>Quelle:</strong> ${q.map(h).join("; ")}. Durchschnittswerte, keine behördenspezifischen Ist-Kosten.</p>` : ""; })()}
           <p class="hinweis klein innen">Ein Betrag gilt ab seinem Jahr, bis ein späteres Jahr einen neuen Betrag hat. Grau dargestellte Werte sind übernommen. „= hw“ kopiert die haushaltswirksamen Werte in die nicht haushaltswirksame Zeile.
             Namen beginnen mit einem Buchstaben und enthalten nur Buchstaben, Ziffern und _. Groß- und Kleinschreibung spielt in Formeln keine Rolle.</p>`
           : `<div class="leerzustand"><p>Noch keine Richtwerte angelegt.</p><p class="hinweis klein">Legen Sie einen Richtwert an oder fügen Sie die Vorlage mit den üblichen Kostensätzen ein.</p></div>`}
@@ -435,6 +488,7 @@
             ${S.alternativen.length > 1 ? `<button class="btn klein gefahr" data-aktion="alt-loeschen" data-i="${i}">Löschen</button>` : ""}
           </div></div>
         <textarea data-altfeld="beschreibung" data-i="${i}" rows="2" placeholder="Kurze Beschreibung der Lösung (optional)">${h(a.beschreibung)}</textarea>
+        <textarea data-altfeld="notiz" data-i="${i}" rows="3" placeholder="Notizen zur Alternative: Annahmen, Hintergründe, offene Punkte …" aria-label="Notizen zur Alternative ${i + 1}">${h(a.notiz)}</textarea>
         <dl class="mini"><div><dt>Kapitalwert</dt><dd class="${kz.kw < 0 ? "neg" : ""}">${eur(kz.kw)}</dd></div>
           <div><dt>${h(GRUPPE_Q.kennwert)}</dt><dd>${kz.q.wert}</dd></div><div><dt>${h(GRUPPE_E.kennwert)}</dt><dd>${kz.e.wert}</dd></div></dl>
       </section>`;
@@ -467,6 +521,7 @@
           <span class="kn ${c.kosten ? "k" : "n"}" title="${c.kosten ? "Kosten" : "Nutzen"}" role="img" aria-label="${c.kosten ? "Kosten" : "Nutzen"}">${c.kosten ? "K" : "N"}</span>
           <button class="krname" data-hilfe="${c.nr}" aria-expanded="${ui.hilfe === c.nr}" title="Erläuterung ein-/ausblenden"><span class="knr">${c.nr}</span> ${h(c.titel)}</button>
           <button class="infoknopf" data-hilfe="${c.nr}" aria-expanded="${ui.hilfe === c.nr}" aria-label="Erläuterung zu ${h(c.titel)} ein-/ausblenden" title="Erläuterung ein-/ausblenden">i</button>
+          <button class="notizknopf ${notizVon(alt, c.nr) ? "hat" : ""}" data-notizedit="${c.nr}" aria-expanded="${ui.notiz === c.nr}" aria-label="Notiz zu ${h(c.titel)}" title="${notizVon(alt, c.nr) ? "Notiz bearbeiten" : "Notiz hinzufügen"}">✎</button>
         </div></th>
         ${J.map((j) => zelle(c, e, j)).join("")}
         <td class="fort-sp">${(() => {
@@ -475,7 +530,8 @@
         })()}</td>
         <td><input class="zahl risiko" inputmode="decimal" data-risiko="${c.nr}" value="${h(zahlZeigen(r))}" aria-label="Risiko in Prozent ${h(c.titel)}" placeholder="–"></td>
         <td class="summe" data-calc="nom:${c.nr}"></td><td class="summe bw" data-calc="bw:${c.nr}"></td></tr>
-        ${ui.hilfe === c.nr ? `<tr class="info"><td colspan="${sp}"><div class="hilfetext">${c.info ? absaetze(c.info) : "<p>Für dieses Kriterium enthält der Katalog keine Erläuterung.</p>"}</div></td></tr>` : ""}`;
+        ${ui.hilfe === c.nr ? `<tr class="info"><td colspan="${sp}"><div class="hilfetext">${c.info ? absaetze(c.info) : "<p>Für dieses Kriterium enthält der Katalog keine Erläuterung.</p>"}</div></td></tr>` : ""}
+        ${notizBereich(c, alt, sp)}`;
     }).join("");
 
     const karten = gruppe.kinder.map((c) => {
@@ -547,7 +603,8 @@
           <span class="qpunkte">${v === undefined || v === null ? "–" : v * k.gewicht} <small>/ ${k.gewicht * 10}</small></span></div>
         <div class="skala" role="radiogroup" aria-label="${h(k.titel)}">${Array.from({ length: 11 }, (_, i) =>
           `<button role="radio" aria-checked="${v === i}" class="${v === i ? "aktiv" : ""} ${k.optionen[i] ? "anker" : ""}" data-punkt="${i}" data-nr="${k.nr}" title="${h(optionsText(k, i))}">${i}</button>`).join("")}</div>
-        <p class="qtext">${h(optionsText(k, v))}</p></div>`;
+        <p class="qtext">${h(optionsText(k, v))}</p>
+        ${notizBereich(k, alt, null)}</div>`;
     };
     const karten = gruppe.kinder.map((g) => `<section class="karte"><h2><span class="knr">${g.nr}</span> ${h(g.titel)}</h2>
       ${g.art === "gruppe" ? g.kinder.map(kriterium).join("") : kriterium(g)}</section>`).join("");
@@ -622,7 +679,8 @@
         <tbody>${ka.reihe.map((r) => `<tr><th scope="row">${r.jahr}</th><td>${eur(r.kosten)}</td><td>${eur(r.nutzen)}</td><td class="${r.saldo < 0 ? "neg" : ""}">${eur(r.saldo)}</td>
           <td>${r.faktor.toLocaleString("de-DE", { minimumFractionDigits: 4, maximumFractionDigits: 4 })}</td><td class="${r.bw < 0 ? "neg" : ""}">${eur(r.bw)}</td><td class="${r.kum < 0 ? "neg" : ""}"><strong>${eur(r.kum)}</strong></td></tr>`).join("")}</tbody></table></div>
         <p class="untertitel">${h(alt.name)} · haushaltswirksam und nicht haushaltswirksam zusammen</p></section>
-      <section class="karte export"><div><h2>Export</h2><p>Excel-Arbeitsmappe mit Übersicht, allen monetären Eingaben je Alternative und der Nutzwertbewertung. Summen und Barwerte stehen als Formeln in der Datei.</p></div>
+      ${notizenKarte()}
+      <section class="karte export"><div><h2>Export</h2><p>Excel-Arbeitsmappe mit Übersicht, allen monetären Eingaben je Alternative, der Nutzwertbewertung und den Notizen. Summen und Barwerte stehen als Formeln in der Datei.</p></div>
         <button class="btn primaer gross" data-aktion="excel">Excel-Datei erstellen</button></section>
       ${weiterZurueck()}`;
   }
@@ -690,6 +748,13 @@
         return;
       }
       r[el.dataset.rwfeld] = el.value; speichern(); return;
+    }
+    if (el.dataset.notiz) {
+      const alt = aktAlt(), nr = el.dataset.notiz, hat = el.value.trim().length > 0;
+      if (!alt.n) alt.n = {};
+      if (hat) alt.n[nr] = el.value; else delete alt.n[nr];
+      $$(`.notizknopf[data-notizedit="${nr}"]`).forEach((b) => b.classList.toggle("hat", hat));
+      speichern(); renderNav(); return;
     }
     if (el.dataset.altfeld) {
       S.alternativen[+el.dataset.i][el.dataset.altfeld] = el.value;
@@ -886,6 +951,7 @@
 
   document.addEventListener("keydown", (ev) => {
     const el = ev.target;
+    if (ev.key === "Escape" && el.dataset && el.dataset.notiz) { ev.preventDefault(); ui.notiz = null; neuZeichnen(); return; }
     if (vs.box && vs.el === el) {
       if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
         ev.preventDefault();
@@ -916,6 +982,22 @@
     if (d.alt !== undefined) { ui.alt = +d.alt; return render(); }
     if (d.anteil) { ui.anteil = d.anteil; return render(); }
     if (d.fort) return oeffneFortDialog(d.fort);
+    if (d.notizedit) {
+      const nr = d.notizedit;
+      ui.notiz = ui.notiz === nr ? null : nr;
+      neuZeichnen();
+      const ta = ui.notiz && $(`textarea[data-notiz="${nr}"]`);
+      if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
+      return;
+    }
+    if (d.notizgehe) {
+      const nr = d.notizgehe;
+      geheZu(SCHRITT_VON_NR[nr.split(".")[0]]);
+      ui.alt = +d.i; ui.notiz = nr; render();
+      const ta = $(`textarea[data-notiz="${nr}"]`);
+      if (ta) { ta.scrollIntoView({ block: "center" }); ta.focus(); }
+      return;
+    }
     if (d.hilfe) {
       const s = SCHRITTE.find((x) => x.id === ui.schritt);
       if (s.gruppe && s.gruppe.typ === 1) { ui.hilfe = ui.hilfe === d.hilfe ? null : d.hilfe; const y = window.scrollY; render(); window.scrollTo(0, y); return; }
@@ -938,6 +1020,7 @@
         const inp = $(`input[data-rw="${r.id}"][data-rwfeld="name"]`); if (inp) { inp.focus(); inp.select(); }
         return;
       }
+      case "rw-bund": return oeffneBundDialog();
       case "rw-vorlage": {
         const neu = RICHTWERT_VORLAGE.filter(([n]) => !findeRichtwert(n));
         neu.forEach(([name, bezeichnung, einheit]) => S.richtwerte.push({ id: neueId(), name, bezeichnung, einheit, werte: { hw: {}, nh: {} } }));
@@ -978,6 +1061,95 @@
   });
 
   // ---------- Fortschreiben ----------
+  // ---------- Vorlage Bund PSK 2025 ----------
+  // Quelle: BMF-Rundschreiben vom 8. Juni 2026 (GZ II A 3 - H 1012/00236/008/005), PSK-Tabelle "Ist 2025".
+  // Die Jahreswerte sind Durchschnittswerte der Bundesverwaltung; Berechnung nach dem Kalkulationsschema des Schreibens:
+  // (Personaleinzelkosten + Sacheinzelkosten) x (1 + Gemeinkostenzuschlag).
+  const PSK = {
+    quelle: "BMF-Rundschreiben vom 8.6.2026 (GZ II A 3 - H 1012/00236/008/005), PSK 2025 (Ist 2025), Bundesdurchschnitt",
+    zins: 1.3,                       // nominaler Kalkulationszinssatz in %
+    sach: 16700 + 6250 + 11500,      // sächliche Verwaltungsausgaben + Investitionen + Büroräume je Beschäftigten
+    gemein: [29.4, 37.1],            // Gemeinkostenzuschlag %: nachgeordnete, oberste Bundesbehörde
+    beamteSonst: 3600,               // sonstige Personalnebenkosten Beamte und Richter
+    arbeitnehmerSonst: 750,          // sonstige Personalnebenkosten Arbeitnehmer
+    // [Name, Bezeichnung, steuerpflichtiges Brutto [nachgeordnet, oberste], Versorgungssatz %]
+    beamte: [
+      ["PK_eD", "Beamte einfacher Dienst", [44103, 45957], 27.9],
+      ["PK_mD", "Beamte mittlerer Dienst", [51607, 55648], 27.9],
+      ["PK_gD", "Beamte gehobener Dienst", [67389, 77245], 29.3],
+      ["PK_hD", "Beamte höherer Dienst (A- und B-Besoldung)", [92537, 103479], 36.9],
+    ],
+    // [Name, Bezeichnung, Brutto [nachgeordnet, oberste], Personalnebenkosten Bezüge [nachgeordnet, oberste]]
+    arbeitnehmer: [
+      ["PK_E2_4", "Arbeitnehmer E 2 bis E 4", [43109, 46572], [10905, 11052]],
+      ["PK_E5_9a", "Arbeitnehmer E 5 bis E 9a", [50247, 54878], [13059, 13824]],
+      ["PK_E9b_12", "Arbeitnehmer E 9b bis E 12", [69920, 77991], [17633, 18959]],
+      ["PK_E13_15", "Arbeitnehmer E 13 bis E 15 Ü", [80803, 86218], [19858, 19935]],
+    ],
+  };
+  function pskRichtwerte(oberste, mitBeamte, mitArbeitnehmer) {
+    const i = oberste ? 1 : 0, liste = [];
+    if (mitBeamte) PSK.beamte.forEach(([name, bez, brutto, vers]) =>
+      liste.push({ name, bezeichnung: `${bez}, Personaleinzelkosten`, einheit: "€/Jahr", wert: Math.round(brutto[i] * (1 + vers / 100) + PSK.beamteSonst) }));
+    if (mitArbeitnehmer) PSK.arbeitnehmer.forEach(([name, bez, brutto, pnk]) =>
+      liste.push({ name, bezeichnung: `${bez}, Personaleinzelkosten`, einheit: "€/Jahr", wert: brutto[i] + pnk[i] + PSK.arbeitnehmerSonst }));
+    liste.push({ name: "SK_AP", bezeichnung: "Sacheinzelkosten je Beschäftigten (sächl. Verwaltungsausgaben, Investitionen, Büroräume)", einheit: "€/Jahr", wert: PSK.sach });
+    liste.push({ name: "GK", bezeichnung: "Gemeinkostenzuschlag auf Personal- und Sacheinzelkosten", einheit: "%", wert: PSK.gemein[i] });
+    return liste;
+  }
+
+  function oeffneBundDialog() {
+    let dlg = $("#rwdialog"); if (dlg) dlg.remove();
+    dlg = document.createElement("dialog"); dlg.id = "rwdialog";
+    const zinsLeer = S.projekt.zinssatz === null || S.projekt.zinssatz === "";
+    dlg.innerHTML = `<form class="dialog" method="dialog">
+      <h2>Vorlage Bund PSK 2025</h2>
+      <p class="untertitel">Personal- und Sachkosten in der Bundesverwaltung für Wirtschaftlichkeitsuntersuchungen (BMF-Rundschreiben vom 8. Juni 2026, Ist 2025).
+        Bundesdurchschnitte – für Landes- und Kommunalverwaltungen nur eine Orientierung.</p>
+      <div class="raster2">
+        <label class="feld"><span>Behördenebene</span><select name="ebene"><option value="nach">Nachgeordnete Bundesbehörde</option><option value="oberste">Oberste Bundesbehörde</option></select></label>
+        <label class="feld"><span>Werte gelten ab Jahr</span><input name="jahr" type="number" min="1990" max="2100" value="2026"></label>
+      </div>
+      <div class="auswahl"><label><input type="checkbox" name="beamte" checked> Beamte (einfacher bis höherer Dienst)</label>
+        <label><input type="checkbox" name="an" checked> Arbeitnehmer (E 2 bis E 15 Ü)</label>
+        <label><input type="checkbox" name="zins" ${zinsLeer ? "checked" : ""}> Kalkulationszinssatz ${zahlZeigen(PSK.zins)} % ins Projekt übernehmen${zinsLeer ? "" : ` (derzeit ${h(zahlZeigen(+S.projekt.zinssatz))} %)`}</label></div>
+      <div class="vorschau gross" aria-live="polite"></div>
+      <p class="hinweis klein">Die Werte werden für haushaltswirksam und nicht haushaltswirksam gleich eingetragen und lassen sich danach einzeln ändern.
+        Eine halbe Stelle gehobener Dienst: <code>=(PK_gD+SK_AP)*(1+GK%)*0,5</code></p>
+      <div class="dialog-knoepfe"><span class="platz"></span>
+        <button type="button" class="btn" data-dlg="abbrechen">Abbrechen</button>
+        <button type="submit" class="btn primaer">Richtwerte einfügen</button></div></form>`;
+    document.body.appendChild(dlg);
+    const form = $("form", dlg), fe = form.elements;
+    const lesen = () => ({ liste: pskRichtwerte(fe.ebene.value === "oberste", fe.beamte.checked, fe.an.checked), jahr: Math.round(+fe.jahr.value) });
+    const vorschau = () => {
+      const { liste, jahr } = lesen();
+      $(".vorschau", dlg).innerHTML = `<table><thead><tr><th>Name</th><th>Bezeichnung</th><th>Wert ab ${h(String(jahr || ""))}</th></tr></thead><tbody>${liste.map((x) =>
+        `<tr><td><code>${h(x.name)}</code></td><td>${h(x.bezeichnung)}</td><td class="r">${h(zahlZeigen(x.wert))} ${h(x.einheit)}</td></tr>`).join("")}</tbody></table>`;
+    };
+    form.addEventListener("input", vorschau); form.addEventListener("change", vorschau);
+    form.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const { liste, jahr } = lesen();
+      if (!(jahr >= 1990 && jahr <= 2100)) { fe.jahr.focus(); return hinweis("Bitte ein gültiges Jahr eintragen."); }
+      const belegt = liste.map((x) => findeRichtwert(x.name)).filter((r) => r && ["hw", "nh"].some((a) => r.werte[a][jahr] !== undefined && r.werte[a][jahr] !== ""));
+      if (belegt.length && !confirm(`${belegt.length} vorhandene Richtwerte haben für ${jahr} schon Werte (${belegt.map((r) => r.name).join(", ")}). Mit den Bundeswerten überschreiben?`)) return;
+      let neu = 0;
+      liste.forEach((x) => {
+        let r = findeRichtwert(x.name);
+        if (!r) { r = { id: neueId(), name: x.name, bezeichnung: "", einheit: "", werte: { hw: {}, nh: {} } }; S.richtwerte.push(r); neu++; }
+        r.bezeichnung = x.bezeichnung; r.einheit = x.einheit; r.quelle = PSK.quelle;
+        r.werte.hw[jahr] = x.wert; r.werte.nh[jahr] = x.wert;
+      });
+      if (fe.zins.checked) S.projekt.zinssatz = PSK.zins;
+      dlg.close(); neuBerechnen(); speichern(); neuZeichnen();
+      hinweis(`${liste.length} Richtwerte eingetragen (${neu} neu, ${liste.length - neu} aktualisiert)${fe.zins.checked ? `, Zinssatz ${zahlZeigen(PSK.zins)} %` : ""}.`);
+    });
+    dlg.addEventListener("click", (ev) => { if (ev.target.closest('[data-dlg="abbrechen"]')) dlg.close(); });
+    dlg.addEventListener("close", () => dlg.remove());
+    vorschau(); dlg.showModal();
+  }
+
   function oeffneFortDialog(nr) {
     const alt = aktAlt(), an = ui.anteil, k = findeKnoten(nr), J = jahre();
     const e = eintrag(alt, nr), f = fortRegel(e, an);
@@ -1090,15 +1262,15 @@
 
     // Richtwerte: je Richtwert eine Zeile für hw und eine für nhw, damit Formeln jahresgenau darauf verweisen
     const rwZeile = new Map();
-    const rwBlatt = { name: "Richtwerte", zeilen: [], breiten: [16, 40, 10, 22, ...J.map(() => 14)], fixiert: [1, 3] };
+    const rwBlatt = { name: "Richtwerte", zeilen: [], breiten: [16, 40, 10, 22, ...J.map(() => 14), 60], fixiert: [1, 3] };
     if (S.richtwerte.length) {
       const z = rwBlatt.zeilen;
       z.push([{ v: "Richtwerte", s: "titel" }]);
       z.push(["Ein Betrag gilt ab seinem Jahr, bis ein späteres Jahr einen neuen Betrag hat. In Formeln gilt der Satz des Anteils der jeweiligen Zelle. Änderungen hier wirken auf alle Formeln."]);
-      z.push(["Name", "Bezeichnung", "Einheit", "Anteil", ...J].map((v) => ({ v, s: "kopf" })));
+      z.push(["Name", "Bezeichnung", "Einheit", "Anteil", ...J, "Quelle"].map((v) => ({ v, s: "kopf" })));
       S.richtwerte.forEach((r) => ["hw", "nh"].forEach((an) => {
         rwZeile.set(r.name.toLowerCase() + "|" + an, z.length + 1);
-        z.push([{ v: r.name, s: "fett" }, r.bezeichnung, r.einheit, ANTEIL_NAME[an], ...J.map((j) => { const x = richtwertImJahr(r, j, an); return x ? { v: x.wert, s: "zahl" } : ""; })]);
+        z.push([{ v: r.name, s: "fett" }, r.bezeichnung, r.einheit, ANTEIL_NAME[an], ...J.map((j) => { const x = richtwertImJahr(r, j, an); return x ? { v: x.wert, s: "zahl" } : ""; }), r.quelle || ""]);
       }));
     }
     const rwRef = (jahr, an) => (name) => {
@@ -1204,7 +1376,7 @@
     const u = [];
     u.push([{ v: "Wirtschaftlichkeitsbetrachtung: " + (p.name || ""), s: "titel" }]);
     u.push([]);
-    [["Behörde / OE", p.behoerde], ["Projektleitung", p.projektleiter], ["Bearbeitung", p.bearbeiter], ["Kurzbeschreibung", p.bezeichnung],
+    [["Behörde / OE", p.behoerde], ["Projektleitung", p.projektleiter], ["Bearbeitung", p.bearbeiter], ["Kurzbeschreibung", p.bezeichnung], ...(p.notiz && p.notiz.trim() ? [["Notiz zum Projekt", { v: p.notiz, s: "wrap" }]] : []),
       ["Kriterienkatalog", K.name], ["Betrachtungszeitraum", `${J[0]}–${J.at(-1)}`], ["Bezugsjahr", +p.basisjahr || jetzt],
       ["Kalkulationszinssatz", { v: zins(), s: "prozent" }], ["Abzinsung", p.abzinsung ? "ja" : "nein"],
       ["Erstellt am", new Date().toLocaleDateString("de-DE")], ["Erstellt mit", "WiBe-App " + window.WIBE_VERSION]].forEach(([a, b]) => u.push([{ v: a, s: "fett" }, b]));
@@ -1228,6 +1400,13 @@
 
     blaetter.unshift({ name: "Übersicht", zeilen: u, breiten: [52, ...S.alternativen.map(() => 22), 22, 22, 22, 22] });
     if (S.richtwerte.length) blaetter.splice(1, 0, rwBlatt);
+    // Notizen
+    const { posten } = notizenUebersicht();
+    if (posten.length) {
+      const nt = [[{ v: "Notizen", s: "titel" }], [], ["Bereich", "Alternative", "Nr.", "Gegenstand", "Notiz"].map((v) => ({ v, s: "kopf" }))];
+      posten.forEach((x) => nt.push([x.art, x.alt || (x.art === "Alternative" ? x.titel : ""), x.nr || "", x.art === "Kriterium" ? x.titel.replace(/^\S+\s*/, "") : x.titel, { v: x.text, s: "wrap" }]));
+      blaetter.push({ name: "Notizen", zeilen: nt, breiten: [13, 24, 10, 46, 110], fixiert: [1, 3] });
+    }
     blaetter.push({ name: "Nutzwerte", zeilen: nz, breiten: [8, 10, 60, 9, ...S.alternativen.flatMap(() => [14, 14])], fixiert: [3, 3] });
     herunterladen(X.erzeugeXlsx(blaetter), dateiname(".xlsx"));
   }

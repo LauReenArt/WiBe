@@ -30,9 +30,25 @@ und macOS gleich.
   Ändert sich ein Richtwert, rechnen alle Formeln neu; beim Umbenennen werden die Formeln
   angepasst; ein verwendeter Richtwert lässt sich nicht löschen.
   Wird eine Formel mit Richtwerten fortgeschrieben, gilt in jedem Jahr der Richtwert dieses Jahres.
+  Die **Vorlage Bund PSK 2025** legt die Personal- und Sachkostensätze der Bundesverwaltung an
+  (BMF-Rundschreiben vom 8.6.2026, Ist 2025): Personaleinzelkosten je Laufbahn (`PK_eD`, `PK_mD`,
+  `PK_gD`, `PK_hD`, `PK_E2_4` …), Sacheinzelkosten `SK_AP`, Gemeinkostenzuschlag `GK` in % und
+  auf Wunsch den Kalkulationszinssatz 1,3 %. Jahreswert einer Stelle: `=(PK_gD+SK_AP)*(1+GK%)`.
+  Es sind Bundesdurchschnitte; die Werte sind nach dem Schema des Schreibens berechnet und
+  sollten mit der BMF-Excel-Tabelle abgeglichen werden. Landes- und Kommunalverwaltungen
+  nutzen sie nur als Orientierung.
 - Buchstaben werden in Betragsfeldern nur innerhalb von Formeln (nach `=`) angenommen.
 - Im Excel-Export stehen Formeln und Fortschreibungen als Excel-Formeln; Richtwerte stehen
   auf einem eigenen Blatt, auf das die Formeln jahresgenau verweisen.
+
+## Notizen
+
+Notizen halten Gedanken, Annahmen und die Herleitung von Zahlen fest. Es gibt sie für das
+Projekt (Schritt 1), für jede Alternative (Schritt 3) und für jedes Kriterium je Alternative:
+bei den Beträgen über das Stiftsymbol ✎ in der Zeile, bei den Bewertungen über „+ Notiz /
+Begründung“. Vorhandene Notizen stehen als gelbe Zeile unter dem Kriterium. Gespeichert wird
+automatisch, mit `Esc` oder „Fertig“ schließt der Editor. Die Ergebnisseite listet alle Notizen
+mit Sprung zur Stelle, der Excel-Export hat dafür das Blatt „Notizen“.
 
 ## Berechnung
 
