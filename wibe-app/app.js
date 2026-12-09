@@ -18,6 +18,7 @@
 
   const SCHRITTE = [
     { id: "projekt", titel: "Projekt", untertitel: "Rahmendaten" },
+    { id: "richtwerte", titel: "Richtwerte", untertitel: "Kostensätze für Formeln" },
     { id: "alternativen", titel: "Alternativen", untertitel: "Was wird verglichen?" },
     { id: "g1", titel: "Entwicklung", untertitel: "Einmalige Kosten & Nutzen", gruppe: GRUPPE_ENTWICKLUNG },
     { id: "g2", titel: "Betrieb", untertitel: "Laufende Kosten & Nutzen", gruppe: GRUPPE_BETRIEB },
@@ -42,6 +43,7 @@
         name: "Neue Wirtschaftlichkeitsbetrachtung", bezeichnung: "", behoerde: "", projektleiter: "", bearbeiter: "",
         basisjahr: jetzt, startjahr: jetzt, jahre: 5, zinssatz: null, abzinsung: true,
       },
+      richtwerte: [],
       alternativen: [neueAlternative("Alternative 1")],
     };
   }
@@ -54,6 +56,7 @@
   }
   function pruefen(d) {
     if (!d || !d.projekt || !Array.isArray(d.alternativen) || !d.alternativen.length) throw new Error("Keine gültige WiBe-Projektdatei.");
+    if (!Array.isArray(d.richtwerte)) d.richtwerte = [];
     return d;
   }
   let speicherTimer;
@@ -83,12 +86,149 @@
   }
   const zahlZeigen = (v) => (v === null || v === undefined || v === "" ? "" : fmtZahl.format(v));
 
+  // ---------- Formeln (eigener Rechner, kein eval) ----------
+  // Erlaubt: Zahlen (deutsches Format), + - * / ^, Klammern, % (= /100) und Richtwert-Namen.
+  // Beispiel: =12*850*(1+3%)  oder  =PK_gD*0,5
+  const NAME_ZEICHEN = "A-Za-zÄÖÜäöüß_";
+  const NAME_MUSTER = new RegExp(`^[${NAME_ZEICHEN}][${NAME_ZEICHEN}0-9]{0,29}$`);
+  function formelTokens(t) {
+    const src = String(t).replace(/^\s*=/, "");
+    const re = new RegExp(`\\s*(?:(\\d[\\d.]*(?:,\\d*)?|,\\d+)|([-+*/()%^])|([${NAME_ZEICHEN}][${NAME_ZEICHEN}0-9]*))`, "y");
+    const out = [];
+    while (re.lastIndex < src.length && !/^\s*$/.test(src.slice(re.lastIndex))) {
+      const pos = re.lastIndex, m = re.exec(src);
+      if (!m) throw new Error(`unerwartetes Zeichen „${src.slice(pos).trim()[0]}“`);
+      if (m[1] !== undefined) {
+        const v = zahlLesen(m[1]);
+        if (!isFinite(v)) throw new Error(`„${m[1]}“ ist keine Zahl`);
+        out.push({ z: v });
+      } else if (m[2] !== undefined) out.push({ op: m[2] });
+      else out.push({ name: m[3] });
+    }
+    return out;
+  }
+
+  // ---------- Richtwerte ----------
+  // {id, name, bezeichnung, einheit, werte: {jahr: betrag}}; ein Wert gilt ab seinem Jahr bis zum nächsten eingetragenen.
+  const findeRichtwert = (name) => S.richtwerte.find((r) => r.name.toLowerCase() === String(name).toLowerCase());
+  function richtwertImJahr(r, jahr) {
+    const js = Object.keys(r.werte).map(Number).filter((j) => r.werte[j] !== null && r.werte[j] !== "" && isFinite(r.werte[j])).sort((a, b) => a - b);
+    if (!js.length) return null;
+    const passend = js.filter((j) => j <= jahr).pop();
+    return { wert: +r.werte[passend ?? js[0]], ausJahr: passend ?? js[0], eigen: passend === jahr };
+  }
+  function richtwertWert(name, jahr) {
+    const r = findeRichtwert(name);
+    if (!r) throw new Error(`Richtwert „${name}“ ist nicht angelegt`);
+    const x = richtwertImJahr(r, jahr);
+    if (!x) throw new Error(`Richtwert „${r.name}“ hat noch keinen Wert`);
+    return x.wert;
+  }
+  const namenInFormel = (f) => { try { return formelTokens(f).filter((x) => x.name).map((x) => x.name.toLowerCase()); } catch (e) { return []; } };
+  function richtwertVerwendung(name) {
+    const n = name.toLowerCase(), treffer = [];
+    for (const a of S.alternativen) for (const [nr, e] of Object.entries(a.m)) {
+      if (!e.formel) continue;
+      for (const an of ["hw", "nh"]) for (const [j, f] of Object.entries(e.formel[an])) {
+        if (namenInFormel(f).includes(n)) treffer.push(`${a.name}: ${nr} ${an === "hw" ? "hw" : "nhw"} ${j}`);
+      }
+    }
+    return treffer;
+  }
+  function richtwertUmbenennen(alt, neu) {
+    const re = new RegExp(`(^|[^${NAME_ZEICHEN}0-9])(${alt.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})(?![${NAME_ZEICHEN}0-9])`, "gi");
+    for (const a of S.alternativen) for (const e of Object.values(a.m)) {
+      if (!e.formel) continue;
+      for (const an of ["hw", "nh"]) for (const j of Object.keys(e.formel[an])) e.formel[an][j] = e.formel[an][j].replace(re, `$1${neu}`);
+    }
+  }
+
+  function formelAuswerten(t, jahr) {
+    const tk = formelTokens(t);
+    if (!tk.length) throw new Error("die Formel ist leer");
+    let i = 0;
+    const op = (o) => (tk[i] && tk[i].op === o ? (i++, true) : false);
+    const ausdruck = () => { let v = term(); for (;;) { if (op("+")) v += term(); else if (op("-")) v -= term(); else return v; } };
+    const term = () => {
+      let v = potenz();
+      for (;;) {
+        if (op("*")) v *= potenz();
+        else if (op("/")) { const d = potenz(); if (d === 0) throw new Error("Division durch 0"); v /= d; }
+        else return v;
+      }
+    };
+    const potenz = () => { const b = vorzeichen(); return op("^") ? Math.pow(b, potenz()) : b; };
+    const vorzeichen = () => (op("-") ? -vorzeichen() : op("+") ? vorzeichen() : prozent());
+    const prozent = () => { let v = atom(); while (op("%")) v /= 100; return v; };
+    const atom = () => {
+      const x = tk[i++];
+      if (!x) throw new Error("die Formel ist unvollständig");
+      if (x.z !== undefined) return x.z;
+      if (x.name !== undefined) return richtwertWert(x.name, jahr);
+      if (x.op === "(") { const v = ausdruck(); if (!op(")")) throw new Error("schließende Klammer fehlt"); return v; }
+      throw new Error(`„${x.op}“ an dieser Stelle nicht erwartet`);
+    };
+    const v = ausdruck();
+    if (i < tk.length) throw new Error(`„${tk[i].op ?? tk[i].name ?? zahlZeigen(tk[i].z)}“ an dieser Stelle nicht erwartet`);
+    if (!isFinite(v)) throw new Error("das Ergebnis ist keine Zahl");
+    return v;
+  }
+  // nameRef(name) liefert den Excel-Bezug auf den Richtwert des passenden Jahres
+  const formelExcel = (t, nameRef) => formelTokens(t).map((x) => (x.z !== undefined ? String(x.z) : x.name !== undefined ? nameRef(x.name) : x.op)).join("");
+
+  // Eingabe eines Betragsfelds lesen: Zahl oder Formel. Wirft bei Fehlern.
+  function betragLesen(text, jahr) {
+    const t = String(text).trim();
+    if (t.startsWith("=")) return { v: formelAuswerten(t, jahr), formel: t };
+    const v = zahlLesen(t);
+    if (Number.isNaN(v)) throw new Error("keine gültige Zahl");
+    return { v, formel: null };
+  }
+
   // ---------- Berechnung ----------
   const jahre = () => Array.from({ length: Math.max(1, +S.projekt.jahre || 1) }, (_, i) => (+S.projekt.startjahr || jetzt) + i);
   const zins = () => (+S.projekt.zinssatz || 0) / 100;
   const abzinsfaktor = (j) => (S.projekt.abzinsung ? 1 / Math.pow(1 + zins(), j - (+S.projekt.basisjahr || jetzt)) : 1);
 
-  function eintrag(alt, nr) { return alt.m[nr] || (alt.m[nr] = { hw: {}, nh: {}, rhw: null, rnh: null }); }
+  function eintrag(alt, nr) {
+    const e = alt.m[nr] || (alt.m[nr] = { hw: {}, nh: {}, rhw: null, rnh: null });
+    if (!e.formel) e.formel = { hw: {}, nh: {} };   // Formeltexte je Jahr
+    if (!e.fort) e.fort = { hw: null, nh: null };    // Fortschreibung {ab, p, bis}
+    return e;
+  }
+  const fortRegel = (e, anteil) => (e && e.fort && e.fort[anteil]) || null;
+  const istAbgeleitet = (e, anteil, j) => { const f = fortRegel(e, anteil); return !!f && j > f.ab && j <= f.bis; };
+  function fortAnwenden(e, anteil) {
+    const f = fortRegel(e, anteil);
+    if (!f) return;
+    const start = +e[anteil][f.ab] || 0, fx = e.formel[anteil][f.ab];
+    for (let j = f.ab + 1; j <= f.bis; j++) {
+      e[anteil][j] = fortBasis(fx, start, j) * Math.pow(1 + f.p / 100, j - f.ab);
+      delete e.formel[anteil][j];
+    }
+  }
+  // Ist der Startbetrag eine Formel mit Richtwerten, wird sie mit den Richtwerten des jeweiligen Jahres gerechnet.
+  function fortBasis(fx, start, j) {
+    if (!fx || !namenInFormel(fx).length) return start;
+    try { return formelAuswerten(fx, j); } catch (err) { return start; }
+  }
+
+  // Alle Formeln neu rechnen (z. B. nach Änderung eines Richtwerts). Fehler werden gesammelt;
+  // eine fehlerhafte Zelle behält ihren letzten gültigen Wert.
+  const formelFehler = new Map(); // "altId|nr|anteil|jahr" -> Meldung
+  const fehlerSchluessel = (alt, nr, an, j) => `${alt.id}|${nr}|${an}|${j}`;
+  function neuBerechnen() {
+    formelFehler.clear();
+    for (const a of S.alternativen) for (const [nr, e] of Object.entries(a.m)) {
+      if (!e.formel) continue;
+      for (const an of ["hw", "nh"]) {
+        for (const [j, f] of Object.entries(e.formel[an])) {
+          try { e[an][j] = formelAuswerten(f, +j); } catch (err) { formelFehler.set(fehlerSchluessel(a, nr, an, j), err.message); }
+        }
+        fortAnwenden(e, an);
+      }
+    }
+  }
   const betrag = (alt, nr, anteil, j) => +((alt.m[nr] && alt.m[nr][anteil][j]) || 0);
   const nominal = (alt, nr, anteil) => jahre().reduce((s, j) => s + betrag(alt, nr, anteil, j), 0);
   const barwertRoh = (alt, nr, anteil) => jahre().reduce((s, j) => s + betrag(alt, nr, anteil, j) * abzinsfaktor(j), 0);
@@ -145,6 +285,11 @@
   function schrittStatus(s) {
     const alts = S.alternativen;
     if (s.id === "projekt") return S.projekt.zinssatz === null || S.projekt.zinssatz === "" ? { text: "Zinssatz fehlt", warn: true } : { text: "vollständig", ok: true };
+    if (s.id === "richtwerte") {
+      const n = S.richtwerte.length, ohne = S.richtwerte.filter((r) => !Object.values(r.werte).some((v) => v !== null && v !== "")).length;
+      if (!n) return { text: "optional" };
+      return ohne ? { text: `${ohne} ohne Wert`, warn: true } : { text: n + (n === 1 ? " Richtwert" : " Richtwerte"), ok: true };
+    }
     if (s.id === "alternativen") return { text: alts.length + (alts.length === 1 ? " Alternative" : " Alternativen"), ok: alts.length > 0 };
     if (s.id === "g1" || s.id === "g2") {
       const kr = alleKriterien(s.gruppe);
@@ -218,6 +363,51 @@
     ${weiterZurueck()}`;
   }
 
+  const RICHTWERT_VORLAGE = [
+    ["PK_hD", "Personalkostensatz höherer Dienst", "€/Jahr"],
+    ["PK_gD", "Personalkostensatz gehobener Dienst", "€/Jahr"],
+    ["PK_mD", "Personalkostensatz mittlerer Dienst", "€/Jahr"],
+    ["PK_eD", "Personalkostensatz einfacher Dienst", "€/Jahr"],
+    ["SK_AP", "Sachkostenpauschale je Arbeitsplatz", "€/Jahr"],
+  ];
+
+  function seiteRichtwerte() {
+    const J = jahre();
+    const zeilen = S.richtwerte.map((r, i) => {
+      const verw = richtwertVerwendung(r.name);
+      return `<tr data-rwid="${r.id}">
+        <td><input class="rw-name" data-rw="${r.id}" data-rwfeld="name" value="${h(r.name)}" aria-label="Name" spellcheck="false" autocomplete="off"></td>
+        <td><input data-rw="${r.id}" data-rwfeld="bezeichnung" value="${h(r.bezeichnung)}" aria-label="Bezeichnung" placeholder="Wofür steht der Wert?"></td>
+        <td><input class="rw-einheit" data-rw="${r.id}" data-rwfeld="einheit" value="${h(r.einheit)}" aria-label="Einheit" placeholder="€"></td>
+        ${J.map((j) => {
+          const x = richtwertImJahr(r, j);
+          const eigen = r.werte[j] !== undefined && r.werte[j] !== null && r.werte[j] !== "";
+          return `<td><input class="zahl ${eigen ? "" : "geerbt"}" data-rw="${r.id}" data-rwj="${j}" value="${eigen ? h(zahlZeigen(r.werte[j])) : ""}"
+            placeholder="${x ? h(zahlZeigen(x.wert)) : "–"}" title="${eigen ? "" : x ? `Übernommen aus ${x.ausJahr}` : "Noch kein Wert"}" aria-label="${h(r.name)} ${j}" autocomplete="off"></td>`;
+        }).join("")}
+        <td class="verwendung" title="${h(verw.join("\n"))}">${verw.length ? `${verw.length}×` : "–"}</td>
+        <td><button class="btn klein gefahr" data-aktion="rw-loeschen" data-i="${i}" aria-label="Richtwert ${h(r.name)} löschen">✕</button></td></tr>`;
+    }).join("");
+    const beispiel = S.richtwerte[0] ? S.richtwerte[0].name : "PK_gD";
+    return `<header class="seitenkopf"><h1>Richtwerte</h1>
+      <p>Richtwerte sind benannte Beträge, zum Beispiel Personalkostensätze aus dem Rundschreiben des BMF.
+      In jeder Betragszelle können Sie sie in Formeln verwenden, etwa <code>=${h(beispiel)}*0,5</code> für eine halbe Stelle.
+      Ändert sich ein Satz, rechnen alle Formeln automatisch neu.</p></header>
+      <section class="karte tabelle-karte">
+        <div class="karte-kopf"><h2>Richtwerte dieses Projekts</h2>
+          <div class="knopfgruppe"><button class="btn" data-aktion="rw-vorlage" title="Fügt Namen für die üblichen Kostensätze ein – die Beträge tragen Sie selbst ein">Vorlage Kostensätze einfügen</button>
+          <button class="btn primaer" data-aktion="rw-neu">+ Richtwert</button></div></div>
+        ${S.richtwerte.length ? `<div class="scroll"><table class="erfassung richtwerte">
+          <thead><tr><th scope="col" class="krsp">Name in Formeln</th><th scope="col" class="links">Bezeichnung</th><th scope="col" class="links">Einheit</th>
+            ${J.map((j) => `<th scope="col">${j}</th>`).join("")}<th scope="col" title="Anzahl der Formeln, die diesen Richtwert verwenden">Verwendet</th><th></th></tr></thead>
+          <tbody>${zeilen}</tbody></table></div>
+          <p class="hinweis klein innen">Ein Betrag gilt ab seinem Jahr, bis ein späteres Jahr einen neuen Betrag hat. Grau dargestellte Werte sind übernommen.
+            Namen beginnen mit einem Buchstaben und enthalten nur Buchstaben, Ziffern und _. Groß- und Kleinschreibung spielt in Formeln keine Rolle.</p>`
+          : `<div class="leerzustand"><p>Noch keine Richtwerte angelegt.</p><p class="hinweis klein">Legen Sie einen Richtwert an oder fügen Sie die Vorlage mit den üblichen Kostensätzen ein.</p></div>`}
+      </section>
+      ${weiterZurueck()}`;
+  }
+
   function seiteAlternativen() {
     return `<header class="seitenkopf"><h1>Alternativen</h1><p>Legen Sie die Lösungsvarianten an, die verglichen werden sollen. Jede Alternative wird in den folgenden Schritten einzeln bewertet.</p></header>
     <div class="altliste">${S.alternativen.map((a, i) => {
@@ -240,7 +430,17 @@
 
   function seiteMonetaer(gruppe) {
     const alt = aktAlt(), J = jahre(), anteil = ui.anteil;
-    const sp = J.length + 4;
+    const sp = J.length + 5;
+    const zelle = (c, e, j) => {
+      const abg = istAbgeleitet(e, anteil, j);
+      const fx = e && e.formel && e.formel[anteil][j];
+      const f = fortRegel(e, anteil);
+      const fehler = fx && formelFehler.get(fehlerSchluessel(alt, c.nr, anteil, j));
+      const titel = abg ? `Fortgeschrieben aus ${f.ab} mit ${zahlZeigen(f.p)} % pro Jahr – ändern über ↦`
+        : fehler ? `Formel: ${fx}\nFehler: ${fehler} – es gilt der letzte gültige Wert.` : fx ? `Formel: ${fx}` : "";
+      return `<td><input class="zahl ${fx ? "formel" : ""} ${fehler ? "fehler" : ""} ${abg ? "abgeleitet" : ""}" data-nr="${c.nr}" data-j="${j}" ${abg ? "readonly" : ""}
+        value="${h(zahlZeigen(e && e[anteil][j]))}" title="${h(titel)}" aria-label="${h(c.titel)} ${j}" autocomplete="off"></td>`;
+    };
     const zeilen = (g, tiefe) => g.kinder.map((c) => {
       if (c.art === "gruppe") {
         return `<tr class="zw t${tiefe}"><th colspan="${sp}" scope="rowgroup"><span class="knr">${c.nr}</span> ${h(c.titel)}</th></tr>${zeilen(c, tiefe + 1)}`;
@@ -250,7 +450,11 @@
       return `<tr class="kr ${ui.hilfe === c.nr ? "fokus" : ""}" data-nr="${c.nr}">
         <th scope="row"><button class="krname" data-hilfe="${c.nr}" aria-expanded="${ui.hilfe === c.nr}" title="Erläuterung ein-/ausblenden"><span class="knr">${c.nr}</span> ${h(c.titel)} <span class="info-i" aria-hidden="true">i</span></button>
           <span class="tag ${c.kosten ? "kosten" : "nutzen"}">${c.kosten ? "Kosten" : "Nutzen"}</span></th>
-        ${J.map((j) => `<td><input class="zahl" inputmode="decimal" data-nr="${c.nr}" data-j="${j}" value="${h(zahlZeigen(e && e[anteil][j]))}" aria-label="${h(c.titel)} ${j}"></td>`).join("")}
+        ${J.map((j) => zelle(c, e, j)).join("")}
+        <td class="fort-sp">${(() => {
+          const f = fortRegel(e, anteil);
+          return `<button class="fortknopf ${f ? "aktiv" : ""}" data-fort="${c.nr}" title="${f ? `Fortschreibung ab ${f.ab} mit ${h(zahlZeigen(f.p))} % pro Jahr – bearbeiten` : "Betrag periodisch in die Folgejahre fortschreiben"}" aria-label="Fortschreiben ${h(c.titel)}">↦${f ? ` <small>${h(zahlZeigen(f.p))} %</small>` : ""}</button>`;
+        })()}</td>
         <td><input class="zahl risiko" inputmode="decimal" data-risiko="${c.nr}" value="${h(zahlZeigen(r))}" aria-label="Risiko in Prozent ${h(c.titel)}" placeholder="–"></td>
         <td class="summe" data-calc="nom:${c.nr}"></td><td class="summe bw" data-calc="bw:${c.nr}"></td></tr>
         ${ui.hilfe === c.nr ? `<tr class="info"><td colspan="${sp}"><div class="hilfetext">${c.info ? absaetze(c.info) : "<p>Für dieses Kriterium enthält der Katalog keine Erläuterung.</p>"}</div></td></tr>` : ""}`;
@@ -263,6 +467,7 @@
           <div class="zwsumme">Barwert <strong data-calc="g:${c.nr}"></strong></div></div>
         <div class="scroll"><table class="erfassung">
           <thead><tr><th scope="col" class="krsp">Kriterium</th>${J.map((j) => `<th scope="col">${j}</th>`).join("")}
+            <th scope="col" title="Periodisch fortschreiben"><span class="sr">Fortschreiben</span></th>
             <th scope="col" title="Risikozuschlag (Kosten) bzw. -abschlag (Nutzen) in Prozent">Risiko %</th><th scope="col">Summe</th><th scope="col">Barwert</th></tr></thead>
           <tbody>${inhalt}</tbody></table></div></section>`;
     }).join("");
@@ -279,7 +484,13 @@
           <div><dt>Barwert nhw</dt><dd data-calc="seite:nh"></dd></div>
           <div class="gesamt"><dt>Abschnitt gesamt</dt><dd data-calc="seite:ges"></dd></div>
         </dl></div>
-      <p class="hinweis klein">Beträge in Euro je Jahr (nominal), gerade angezeigt: <strong>${anteil === "hw" ? "haushaltswirksam" : "nicht haushaltswirksam"}</strong>. Mit <kbd>Enter</kbd> geht es zur nächsten Zeile. Ein Klick auf ein Kriterium blendet die Erläuterung aus dem Katalog ein.</p>
+      <p class="hinweis klein">Beträge in Euro je Jahr (nominal), gerade angezeigt: <strong>${anteil === "hw" ? "haushaltswirksam" : "nicht haushaltswirksam"}</strong>. Mit <kbd>Enter</kbd> geht es zur nächsten Zeile.
+        Formeln beginnen mit <kbd>=</kbd>, z. B. <code>=12*850</code> oder <code>=40000*(1+3%)</code>${S.richtwerte.length
+          ? `, auch mit <button class="link" data-schritt="richtwerte">Richtwerten</button> wie <code>=${h(S.richtwerte[0].name)}*0,5</code> (<kbd>Strg</kbd>+<kbd>Leertaste</kbd> zeigt alle)`
+          : ` – mit <button class="link" data-schritt="richtwerte">Richtwerten</button> auch Kostensätze wie <code>=PK_gD*0,5</code>`}.
+        Mit <span class="fortknopf mini">↦</span> wird ein Betrag periodisch in die Folgejahre fortgeschrieben.
+        Ein Klick auf ein Kriterium blendet die Erläuterung aus dem Katalog ein.</p>
+      <p class="legende-zellen"><span class="lz formel"></span> Formel <span class="lz abgeleitet"></span> fortgeschrieben</p>
       ${karten}
       ${weiterZurueck()}`;
   }
@@ -344,6 +555,10 @@
   function seiteErgebnis() {
     const kz = S.alternativen.map(kennzahlen);
     const warnungen = [];
+    if (formelFehler.size) {
+      const beispiel = [...formelFehler.values()][0];
+      warnungen.push(["richtwerte", `${formelFehler.size} Formel${formelFehler.size === 1 ? " lässt" : "n lassen"} sich nicht berechnen (z. B. ${beispiel}). Dort gilt der letzte gültige Wert.`]);
+    }
     if (S.projekt.zinssatz === null || S.projekt.zinssatz === "") warnungen.push(["projekt", "Es ist kein Kalkulationszinssatz eingetragen; die Barwerte sind deshalb nicht abgezinst."]);
     S.alternativen.forEach((a, i) => {
       [GRUPPE_Q, GRUPPE_E].forEach((g, gi) => {
@@ -400,6 +615,7 @@
     const s = SCHRITTE.find((x) => x.id === ui.schritt);
     const main = $("#inhalt");
     if (s.id === "projekt") main.innerHTML = seiteProjekt();
+    else if (s.id === "richtwerte") main.innerHTML = seiteRichtwerte();
     else if (s.id === "alternativen") main.innerHTML = seiteAlternativen();
     else if (s.id === "g1" || s.id === "g2") main.innerHTML = seiteMonetaer(s.gruppe);
     else if (s.id === "q" || s.id === "e") main.innerHTML = seiteQualitativ(s.gruppe);
@@ -439,37 +655,203 @@
   document.addEventListener("input", (ev) => {
     const el = ev.target;
     if (el.dataset.projekt !== undefined) return setzeProjektfeld(el);
+    if (el.dataset.rw) {
+      const r = S.richtwerte.find((x) => x.id === el.dataset.rw);
+      if (el.dataset.rwj) {
+        const v = zahlLesen(el.value);
+        el.classList.toggle("ungueltig", Number.isNaN(v));
+        if (Number.isNaN(v)) return;
+        if (v === null) delete r.werte[el.dataset.rwj]; else r.werte[el.dataset.rwj] = v;
+        el.classList.toggle("geerbt", v === null);
+        rwZeileAktualisieren(r);
+        neuBerechnen(); speichern(); renderNav(); return;
+      }
+      if (el.dataset.rwfeld === "name") {
+        const fehler = richtwertNameFehler(el.value, r);
+        el.classList.toggle("ungueltig", !!fehler); el.title = fehler || "";
+        return;
+      }
+      r[el.dataset.rwfeld] = el.value; speichern(); return;
+    }
     if (el.dataset.altfeld) {
       S.alternativen[+el.dataset.i][el.dataset.altfeld] = el.value;
       speichern(); renderNav(); return;
     }
-    if (el.dataset.j || el.dataset.risiko) {
+    if (el.dataset.j) {
+      const alt = aktAlt(), an = ui.anteil, j = +el.dataset.j;
+      let r;
+      vorschlaegeZeigen(el);
+      try { r = betragLesen(el.value, j); } catch (err) {
+        el.classList.add("ungueltig"); el.title = "Ungültig: " + err.message; return;
+      }
+      const e = eintrag(alt, el.dataset.nr);
+      formelFehler.delete(fehlerSchluessel(alt, el.dataset.nr, an, j));
+      el.classList.remove("ungueltig", "fehler");
+      el.classList.toggle("formel", !!r.formel);
+      el.title = r.formel ? `Formel: ${r.formel}  =  ${zahlZeigen(r.v)}` : "";
+      if (r.formel) e.formel[an][j] = r.formel; else delete e.formel[an][j];
+      if (r.v === null) delete e[an][j]; else e[an][j] = r.v;
+      const f = fortRegel(e, an);
+      if (f && j === f.ab) { fortAnwenden(e, an); aktualisiereZeile(el.dataset.nr); }
+      aktualisiereBerechnungen(); speichern(); return;
+    }
+    if (el.dataset.risiko) {
       const v = zahlLesen(el.value);
       el.classList.toggle("ungueltig", Number.isNaN(v));
       if (Number.isNaN(v)) return;
-      if (el.dataset.risiko) eintrag(aktAlt(), el.dataset.risiko)[ui.anteil === "hw" ? "rhw" : "rnh"] = v;
-      else {
-        const e = eintrag(aktAlt(), el.dataset.nr);
-        if (v === null) delete e[ui.anteil][el.dataset.j]; else e[ui.anteil][el.dataset.j] = v;
-      }
+      eintrag(aktAlt(), el.dataset.risiko)[ui.anteil === "hw" ? "rhw" : "rnh"] = v;
       aktualisiereBerechnungen(); speichern(); return;
     }
   });
 
+  function richtwertNameFehler(name, selbst) {
+    if (!NAME_MUSTER.test(name)) return "Der Name muss mit einem Buchstaben beginnen und darf nur Buchstaben, Ziffern und _ enthalten (höchstens 30 Zeichen).";
+    const andere = findeRichtwert(name);
+    if (andere && andere !== selbst) return `Der Name „${andere.name}“ ist schon vergeben.`;
+    return "";
+  }
+  function rwZeileAktualisieren(r) {
+    for (const inp of $$(`input[data-rw="${r.id}"][data-rwj]`)) {
+      const x = richtwertImJahr(r, +inp.dataset.rwj);
+      inp.placeholder = x ? zahlZeigen(x.wert) : "–";
+      if (!inp.value) inp.title = x ? `Übernommen aus ${x.ausJahr}` : "Noch kein Wert";
+    }
+  }
+
   document.addEventListener("change", (ev) => {
     const el = ev.target;
+    if (el.dataset.rw && el.dataset.rwfeld === "name") {
+      const r = S.richtwerte.find((x) => x.id === el.dataset.rw);
+      const neu = el.value.trim(), fehler = richtwertNameFehler(neu, r);
+      if (fehler) { hinweis(fehler + " Der bisherige Name bleibt."); el.value = r.name; el.classList.remove("ungueltig"); return; }
+      if (neu !== r.name) {
+        const anzahl = richtwertVerwendung(r.name).length;
+        richtwertUmbenennen(r.name, neu); r.name = neu;
+        neuBerechnen(); speichern(); neuZeichnen();
+        if (anzahl) hinweis(`Umbenannt – ${anzahl} Formel${anzahl === 1 ? "" : "n"} angepasst.`);
+      }
+      return;
+    }
     if (el.dataset.projekt === "startjahr" || el.dataset.projekt === "jahre" || el.dataset.projekt === "zinssatz" || el.dataset.projekt === "abzinsung") {
       if (el.dataset.projekt === "startjahr" && S.projekt.basisjahr === "") S.projekt.basisjahr = S.projekt.startjahr;
       render();
     }
   });
 
+  function aktualisiereZeile(nr) {
+    const e = aktAlt().m[nr];
+    for (const inp of $$(`input[data-nr="${nr}"][data-j]`)) {
+      if (inp !== document.activeElement) inp.value = zahlZeigen(e && e[ui.anteil][inp.dataset.j]);
+    }
+  }
+
   document.addEventListener("focusout", (ev) => {
     const el = ev.target;
-    if ((el.dataset.j || el.dataset.risiko || "zahl" in el.dataset) && !el.classList.contains("ungueltig")) el.value = zahlZeigen(zahlLesen(el.value));
+    if (vs.el === el) vorschlaegeSchliessen();
+    if (!el.dataset) return;
+    if (el.dataset.j) {
+      const e = aktAlt().m[el.dataset.nr];
+      if (el.classList.contains("ungueltig")) {
+        hinweis("Ungültige Eingabe verworfen – der vorherige Wert gilt weiter.");
+        el.classList.remove("ungueltig");
+      }
+      el.value = zahlZeigen(e && e[ui.anteil][el.dataset.j]);
+      return;
+    }
+    if ((el.dataset.risiko || "zahl" in el.dataset) && !el.classList.contains("ungueltig")) el.value = zahlZeigen(zahlLesen(el.value));
   });
 
+  // Nur Zahlen bzw. Rechenzeichen zulassen
+  const ZEICHEN_FORMEL = /^[0-9.,+\-*\/()=%^\s]*$/;
+  const ZEICHEN_FORMEL_NAMEN = new RegExp(`^[0-9.,+\\-*/()=%^\\s${NAME_ZEICHEN}]*$`);
+  const ZEICHEN_ZAHL = /^[0-9.,\-\s]*$/;
+  const ZEICHEN_NAME = new RegExp(`^[${NAME_ZEICHEN}0-9]*$`);
+  document.addEventListener("beforeinput", (ev) => {
+    const el = ev.target, d = el.dataset;
+    if (!d) return;
+    const istName = d.rwfeld === "name";
+    if (!(d.j || d.formel !== undefined || d.risiko || d.rwj || "zahl" in d || istName)) return;
+    const text = ev.data ?? (ev.dataTransfer ? ev.dataTransfer.getData("text/plain") : null);
+    if (text == null) return;
+    const formel = !!(d.j || d.formel !== undefined);
+    let muster = istName ? ZEICHEN_NAME : ZEICHEN_ZAHL, meldung = "Erlaubt sind nur Zahlen.";
+    if (formel) {
+      const kuenftig = el.value.slice(0, el.selectionStart ?? 0) + text + el.value.slice(el.selectionEnd ?? 0);
+      muster = kuenftig.trimStart().startsWith("=") ? ZEICHEN_FORMEL_NAMEN : ZEICHEN_FORMEL;
+      meldung = "Erlaubt sind Zahlen und Rechenzeichen ( + − * / ^ % Klammern ). Formeln beginnen mit = und dürfen Richtwert-Namen enthalten.";
+    }
+    if (istName) meldung = "Namen bestehen aus Buchstaben, Ziffern und _.";
+    if (!muster.test(text)) {
+      ev.preventDefault();
+      el.classList.remove("abgelehnt"); void el.offsetWidth; el.classList.add("abgelehnt");
+      hinweis(meldung);
+    }
+  });
+
+  // ---------- Vorschläge für Richtwerte beim Tippen einer Formel ----------
+  const vs = { el: null, liste: [], i: 0, start: 0, box: null };
+  function vorschlaegeSchliessen() {
+    if (vs.box) vs.box.remove();
+    vs.box = null; vs.el = null; vs.liste = [];
+  }
+  function vorschlaegeZeigen(el, alle = false) {
+    const wert = el.value, pos = el.selectionStart ?? wert.length, vor = wert.slice(0, pos);
+    if (!S.richtwerte.length || !wert.trimStart().startsWith("=")) return vorschlaegeSchliessen();
+    const m = vor.match(new RegExp(`(^|[^${NAME_ZEICHEN}0-9])([${NAME_ZEICHEN}][${NAME_ZEICHEN}0-9]*)$`));
+    const nurGleich = vor.trim() === "=";
+    if (!m && !alle && !nurGleich) return vorschlaegeSchliessen();
+    const praefix = m ? m[2].toLowerCase() : "";
+    const liste = S.richtwerte
+      .filter((r) => r.name.toLowerCase().startsWith(praefix) || (praefix.length > 1 && r.bezeichnung.toLowerCase().includes(praefix)))
+      .sort((a, b) => (b.name.toLowerCase().startsWith(praefix) - a.name.toLowerCase().startsWith(praefix)) || a.name.localeCompare(b.name))
+      .slice(0, 8);
+    if (!liste.length || (liste.length === 1 && liste[0].name.toLowerCase() === praefix)) return vorschlaegeSchliessen();
+    const jahr = +(el.dataset.j || (el.form && el.form.elements.ab && el.form.elements.ab.value) || jahre()[0]);
+    const behaelter = el.closest("dialog") || document.body;
+    if (!vs.box || vs.box.parentNode !== behaelter) { vorschlaegeSchliessen(); vs.box = document.createElement("div"); vs.box.id = "vorschlaege"; vs.box.setAttribute("role", "listbox"); behaelter.appendChild(vs.box); }
+    if (vs.el !== el || vs.liste.map((r) => r.id).join() !== liste.map((r) => r.id).join()) vs.i = 0;
+    Object.assign(vs, { el, liste, start: pos - praefix.length });
+    const rect = el.getBoundingClientRect();
+    vs.box.style.left = Math.min(rect.left, window.innerWidth - 380) + "px";
+    vs.box.style.top = rect.bottom + 4 + "px";
+    vs.box.innerHTML = `<div class="vs-kopf">Richtwerte für ${jahr} · ↑↓ wählen, Enter übernehmen</div>` + liste.map((r, i) => {
+      const x = richtwertImJahr(r, jahr);
+      return `<div class="vs-eintrag ${i === vs.i ? "aktiv" : ""}" role="option" aria-selected="${i === vs.i}" data-vs="${i}">
+        <strong>${h(r.name)}</strong><span class="vs-bez">${h(r.bezeichnung)}</span><span class="vs-wert">${x ? h(zahlZeigen(x.wert)) + " " + h(r.einheit) : "kein Wert"}</span></div>`;
+    }).join("");
+  }
+  function vorschlagUebernehmen(i) {
+    const el = vs.el, r = vs.liste[i];
+    if (!el || !r) return;
+    const pos = el.selectionStart ?? el.value.length;
+    el.value = el.value.slice(0, vs.start) + r.name + el.value.slice(pos);
+    const neuPos = vs.start + r.name.length;
+    el.setSelectionRange(neuPos, neuPos);
+    vorschlaegeSchliessen();
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    vorschlaegeSchliessen();
+  }
+  document.addEventListener("mousedown", (ev) => {
+    const e = ev.target.closest && ev.target.closest("[data-vs]");
+    if (e) { ev.preventDefault(); vorschlagUebernehmen(+e.dataset.vs); }
+  });
+  document.addEventListener("scroll", () => vorschlaegeSchliessen(), true);
+
+  let hinweisTimer;
+  function hinweis(text) {
+    let t = $("#toast");
+    if (!t) { t = document.createElement("div"); t.id = "toast"; t.setAttribute("role", "status"); document.body.appendChild(t); }
+    t.textContent = text; t.classList.add("sichtbar");
+    clearTimeout(hinweisTimer); hinweisTimer = setTimeout(() => t.classList.remove("sichtbar"), 3200);
+  }
+
   document.addEventListener("focusin", (ev) => {
+    const el = ev.target;
+    if (el.dataset && el.dataset.j && !el.readOnly) {
+      const e = aktAlt().m[el.dataset.nr];
+      const fx = e && e.formel && e.formel[ui.anteil][el.dataset.j];
+      if (fx) { el.value = fx; el.select(); }
+    }
     const tr = ev.target.closest && ev.target.closest("tr.kr");
     if (!tr) return;
     $$("tr.kr.fokus").forEach((x) => x.classList.remove("fokus"));
@@ -486,6 +868,19 @@
 
   document.addEventListener("keydown", (ev) => {
     const el = ev.target;
+    if (vs.box && vs.el === el) {
+      if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+        ev.preventDefault();
+        vs.i = (vs.i + (ev.key === "ArrowDown" ? 1 : -1) + vs.liste.length) % vs.liste.length;
+        return vorschlaegeZeigen(el, true);
+      }
+      if (ev.key === "Enter" || ev.key === "Tab") { ev.preventDefault(); ev.stopPropagation(); return vorschlagUebernehmen(vs.i); }
+      if (ev.key === "Escape") { ev.preventDefault(); return vorschlaegeSchliessen(); }
+    }
+    if (ev.key === " " && ev.ctrlKey && el.dataset && (el.dataset.j || el.dataset.formel !== undefined)) { ev.preventDefault(); return vorschlaegeZeigen(el, true); }
+    if (el.readOnly && el.dataset && el.dataset.j && ev.key.length === 1 && !ev.ctrlKey && !ev.metaKey) {
+      hinweis("Dieser Wert wird fortgeschrieben. Ändern Sie den Betrag im Ausgangsjahr oder die Fortschreibung über ↦.");
+    }
     if (ev.key === "Enter" && el.dataset && (el.dataset.j || el.dataset.risiko)) {
       ev.preventDefault();
       const sel = el.dataset.j ? `input[data-j="${el.dataset.j}"]` : "input[data-risiko]";
@@ -502,6 +897,7 @@
     if (d.schritt) return geheZu(d.schritt);
     if (d.alt !== undefined) { ui.alt = +d.alt; return render(); }
     if (d.anteil) { ui.anteil = d.anteil; return render(); }
+    if (d.fort) return oeffneFortDialog(d.fort);
     if (d.hilfe) {
       const s = SCHRITTE.find((x) => x.id === ui.schritt);
       if (s.gruppe && s.gruppe.typ === 1) { ui.hilfe = ui.hilfe === d.hilfe ? null : d.hilfe; const y = window.scrollY; render(); window.scrollTo(0, y); return; }
@@ -516,6 +912,27 @@
       return;
     }
     switch (d.aktion) {
+      case "rw-neu": {
+        let n = S.richtwerte.length + 1;
+        while (findeRichtwert("RW" + n)) n++;
+        const r = { id: neueId(), name: "RW" + n, bezeichnung: "", einheit: "€", werte: {} };
+        S.richtwerte.push(r); speichern(); neuZeichnen();
+        const inp = $(`input[data-rw="${r.id}"][data-rwfeld="name"]`); if (inp) { inp.focus(); inp.select(); }
+        return;
+      }
+      case "rw-vorlage": {
+        const neu = RICHTWERT_VORLAGE.filter(([n]) => !findeRichtwert(n));
+        neu.forEach(([name, bezeichnung, einheit]) => S.richtwerte.push({ id: neueId(), name, bezeichnung, einheit, werte: {} }));
+        speichern(); neuZeichnen();
+        hinweis(neu.length ? `${neu.length} Richtwerte eingefügt – bitte die Beträge aus dem aktuellen BMF-Rundschreiben eintragen.` : "Die Vorlage ist bereits vollständig vorhanden.");
+        return;
+      }
+      case "rw-loeschen": {
+        const r = S.richtwerte[+d.i], verw = richtwertVerwendung(r.name);
+        if (verw.length) return hinweis(`„${r.name}“ wird in ${verw.length} Formel${verw.length === 1 ? "" : "n"} verwendet und kann nicht gelöscht werden. Die Stellen zeigt ein Tooltip in der Spalte „Verwendet“.`);
+        if (confirm(`Richtwert „${r.name}“ löschen?`)) { S.richtwerte.splice(+d.i, 1); speichern(); neuZeichnen(); }
+        return;
+      }
       case "alt-neu": S.alternativen.push(neueAlternative("Alternative " + (S.alternativen.length + 1))); speichern(); return render();
       case "alt-kopieren": {
         const k = JSON.parse(JSON.stringify(S.alternativen[+d.i]));
@@ -534,6 +951,81 @@
     }
   });
 
+  // ---------- Fortschreiben ----------
+  function oeffneFortDialog(nr) {
+    const alt = aktAlt(), an = ui.anteil, k = findeKnoten(nr), J = jahre();
+    const e = eintrag(alt, nr), f = fortRegel(e, an);
+    const ersterMitWert = J.find((j) => +e[an][j]);
+    const ab0 = f ? f.ab : ersterMitWert ?? J[0];
+    const startText = (j) => e.formel[an][j] || zahlZeigen(e[an][j]);
+    let dlg = $("#fortdialog");
+    if (dlg) dlg.remove();
+    dlg = document.createElement("dialog");
+    dlg.id = "fortdialog";
+    dlg.innerHTML = `<form class="dialog" method="dialog">
+      <h2>Periodisch fortschreiben</h2>
+      <p class="untertitel"><span class="knr">${k.nr}</span> ${h(k.titel)} · ${an === "hw" ? "haushaltswirksam" : "nicht haushaltswirksam"} · ${h(alt.name)}</p>
+      <div class="raster2">
+        <label class="feld"><span>Ausgangsjahr</span><select name="ab">${J.slice(0, -1).map((j) => `<option ${j === ab0 ? "selected" : ""}>${j}</option>`).join("")}</select></label>
+        <label class="feld"><span>Fortschreiben bis einschließlich</span><select name="bis">${J.slice(1).map((j) => `<option ${j === (f ? f.bis : J.at(-1)) ? "selected" : ""}>${j}</option>`).join("")}</select></label>
+      </div>
+      <label class="feld"><span>Betrag im Ausgangsjahr (€)</span><input name="betrag" data-formel autocomplete="off" value="${h(startText(ab0))}" placeholder="z. B. 40.000 oder =12*3500">
+        <small>Zahl oder Formel. Enthält die Formel Richtwerte, wird sie in jedem Jahr mit dem Richtwert dieses Jahres gerechnet.</small></label>
+      <label class="feld"><span>Jährliche Veränderung (%)</span><input name="p" data-zahl autocomplete="off" value="${h(zahlZeigen(f ? f.p : 0))}">
+        <small>Zum Beispiel 2 für eine Preissteigerung von 2 % pro Jahr, 0 für gleichbleibende Beträge, negative Werte für sinkende Kosten.</small></label>
+      <div class="vorschau" aria-live="polite"></div>
+      <div class="dialog-knoepfe">
+        ${f ? `<button type="button" class="btn gefahr" data-dlg="entfernen" title="Die Beträge bleiben als feste Werte stehen">Fortschreibung aufheben</button>` : ""}
+        <span class="platz"></span>
+        <button type="button" class="btn" data-dlg="abbrechen">Abbrechen</button>
+        <button type="submit" class="btn primaer">Übernehmen</button>
+      </div></form>`;
+    document.body.appendChild(dlg);
+    const form = $("form", dlg), fe = form.elements;
+
+    const lesen = () => {
+      const ab = +fe.ab.value, bis = +fe.bis.value, p = zahlLesen(fe.p.value) ?? 0;
+      let start;
+      try { start = betragLesen(fe.betrag.value, +fe.ab.value); } catch (err) { return { fehler: "Betrag: " + err.message }; }
+      if (Number.isNaN(p)) return { fehler: "Die Veränderung ist keine gültige Zahl." };
+      if (bis <= ab) return { fehler: "Das Endjahr muss nach dem Ausgangsjahr liegen." };
+      return { ab, bis, p, start };
+    };
+    const vorschau = () => {
+      const x = lesen();
+      fe.betrag.classList.toggle("ungueltig", !!x.fehler && x.fehler.startsWith("Betrag"));
+      if (x.fehler) { $(".vorschau", dlg).innerHTML = `<p class="fehlertext">${h(x.fehler)}</p>`; return; }
+      const reihe = J.filter((j) => j >= x.ab && j <= x.bis).map((j) => [j, (j === x.ab ? x.start.v || 0 : fortBasis(x.start.formel, x.start.v || 0, j)) * Math.pow(1 + x.p / 100, j - x.ab)]);
+      $(".vorschau", dlg).innerHTML = `<table><tr>${reihe.map(([j]) => `<th>${j}</th>`).join("")}</tr>
+        <tr>${reihe.map(([, v]) => `<td>${eur(v)}</td>`).join("")}</tr></table>`;
+    };
+    form.addEventListener("input", (ev) => { if (ev.target === fe.betrag) vorschlaegeZeigen(fe.betrag); vorschau(); });
+    fe.ab.addEventListener("change", () => { fe.betrag.value = startText(+fe.ab.value); vorschau(); });
+    form.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const x = lesen();
+      if (x.fehler) return vorschau();
+      if (x.start.formel) e.formel[an][x.ab] = x.start.formel; else delete e.formel[an][x.ab];
+      if (x.start.v === null) delete e[an][x.ab]; else e[an][x.ab] = x.start.v;
+      e.fort[an] = { ab: x.ab, bis: x.bis, p: x.p };
+      fortAnwenden(e, an);
+      dlg.close(); speichern(); neuZeichnen();
+      hinweis(`Fortgeschrieben: ${x.ab}–${x.bis}, ${zahlZeigen(x.p)} % pro Jahr.`);
+    });
+    dlg.addEventListener("click", (ev) => {
+      const b = ev.target.closest("[data-dlg]");
+      if (!b) return;
+      if (b.dataset.dlg === "entfernen") { e.fort[an] = null; speichern(); neuZeichnen(); hinweis("Fortschreibung aufgehoben – die Beträge bleiben als feste Werte stehen."); }
+      dlg.close();
+    });
+    dlg.addEventListener("close", () => dlg.remove());
+    vorschau();
+    dlg.showModal();
+    fe.betrag.focus(); fe.betrag.select();
+  }
+
+  function neuZeichnen() { const y = window.scrollY; render(); window.scrollTo(0, y); }
+
   // ---------- Dateien ----------
   const dateiname = (endung) => (S.projekt.name || "WiBe").replace(/[^\wäöüÄÖÜß\- ]+/g, "").trim().replace(/\s+/g, "_") + endung;
   function herunterladen(blob, name) {
@@ -551,6 +1043,7 @@
     if (!f) return;
     try {
       S = pruefen(JSON.parse(await f.text()));
+      neuBerechnen();
       ui.alt = 0; speichern(); geheZu("ergebnis");
     } catch (e) { alert("Die Datei konnte nicht geöffnet werden: " + e.message); }
   });
@@ -559,7 +1052,7 @@
   function exportiereExcel() {
     const X = window.WibeXlsx, sp = X.spalte;
     const J = jahre(), p = S.projekt;
-    const vergeben = new Set(["übersicht", "nutzwerte"]);
+    const vergeben = new Set(["übersicht", "nutzwerte", "richtwerte"]);
     const blattname = (n) => {
       let b = n.replace(/[\[\]:*?\/\\]/g, " ").slice(0, 31), i = 2;
       while (vergeben.has(b.toLowerCase())) { const s = ` (${i++})`; b = n.replace(/[\[\]:*?\/\\]/g, " ").slice(0, 31 - s.length) + s; }
@@ -568,6 +1061,25 @@
     const ref = (blatt, zelle) => `'${blatt.replace(/'/g, "''")}'!${zelle}`;
     const blaetter = [];
     const kwRefs = [];
+
+    // Richtwerte: ein Wert je Jahr, damit Formeln jahresgenau darauf verweisen
+    const rwZeile = new Map();
+    const rwBlatt = { name: "Richtwerte", zeilen: [], breiten: [16, 40, 10, ...J.map(() => 14)], fixiert: [1, 3] };
+    if (S.richtwerte.length) {
+      const z = rwBlatt.zeilen;
+      z.push([{ v: "Richtwerte", s: "titel" }]);
+      z.push(["Ein Betrag gilt ab seinem Jahr, bis ein späteres Jahr einen neuen Betrag hat. Änderungen hier wirken auf alle Formeln."]);
+      z.push(["Name", "Bezeichnung", "Einheit", ...J].map((v) => ({ v, s: "kopf" })));
+      S.richtwerte.forEach((r) => {
+        rwZeile.set(r.name.toLowerCase(), z.length + 1);
+        z.push([{ v: r.name, s: "fett" }, r.bezeichnung, r.einheit, ...J.map((j) => { const x = richtwertImJahr(r, j); return x ? { v: x.wert, s: "zahl" } : ""; })]);
+      });
+    }
+    const rwRef = (jahr) => (name) => {
+      const zeile = rwZeile.get(name.toLowerCase()), ji = J.indexOf(jahr);
+      if (!zeile || ji < 0) throw new Error("Richtwert fehlt");
+      return ref("Richtwerte", `$${sp(3 + ji)}$${zeile}`);
+    };
 
     // Monetäre Blätter je Alternative
     S.alternativen.forEach((alt) => {
@@ -596,7 +1108,20 @@
             const vz = c.kosten ? "-" : "";
             z.push([
               c.nr, c.titel, c.kosten ? "Kosten" : "Nutzen", an === "hw" ? "haushaltswirksam" : "nicht haushaltswirksam",
-              ...J.map((j) => ({ v: betrag(alt, c.nr, an, j), s: "eur" })),
+              ...J.map((j, ji) => {
+                const v = betrag(alt, c.nr, an, j);
+                const fo = fortRegel(e, an);
+                if (fo && j > fo.ab && j <= fo.bis && ji > 0) {
+                  const sf = e.formel[an][fo.ab];
+                  if (sf && namenInFormel(sf).length) {
+                    try { return { f: `(${formelExcel(sf, rwRef(j))})*(1+${fo.p / 100})^${j - fo.ab}`, v, s: "eur" }; } catch (err) { /* unten als Kette */ }
+                  }
+                  return { f: `${jSp(ji - 1)}${r}*(1+${fo.p / 100})`, v, s: "eur" };
+                }
+                const fx = e && e.formel && e.formel[an][j];
+                if (fx) { try { return { f: formelExcel(fx, rwRef(j)), v, s: "eur" }; } catch (err) { /* als Wert exportieren */ } }
+                return { v, s: "eur" };
+              }),
               { v: risiko, s: "prozent" },
               { f: `SUM(${jSp(0)}${r}:${jSp(J.length - 1)}${r})`, v: nominal(alt, c.nr, an), s: "eur" },
               { f: `${vz}SUMPRODUCT(${jSp(0)}${r}:${jSp(J.length - 1)}${r},${jSp(0)}$${faktorZeile}:${jSp(J.length - 1)}$${faktorZeile})`, v: barwert(alt, c, an), s: "eur" },
@@ -676,12 +1201,14 @@
     });
 
     blaetter.unshift({ name: "Übersicht", zeilen: u, breiten: [52, ...S.alternativen.map(() => 22), 22, 22, 22, 22] });
+    if (S.richtwerte.length) blaetter.splice(1, 0, rwBlatt);
     blaetter.push({ name: "Nutzwerte", zeilen: nz, breiten: [8, 10, 60, 9, ...S.alternativen.flatMap(() => [14, 14])], fixiert: [3, 3] });
     herunterladen(X.erzeugeXlsx(blaetter), dateiname(".xlsx"));
   }
 
   // ---------- Start ----------
   $("#katalogname").textContent = K.name;
+  neuBerechnen();
   window.addEventListener("beforeunload", () => { try { localStorage.setItem(SPEICHER_SCHLUESSEL, JSON.stringify(S)); } catch (e) {} });
   render();
 

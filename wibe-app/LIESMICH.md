@@ -16,6 +16,23 @@ und macOS gleich.
 - **Excel-Export** erzeugt eine Arbeitsmappe mit Übersicht, monetärer Bewertung je Alternative
   und Nutzwertbewertung. Summen, Abzinsungsfaktoren und Barwerte stehen als Formeln in der Datei.
 
+## Eingabe von Beträgen
+
+- **Formeln** beginnen mit `=`, z. B. `=12*850` oder `=40000*(1+3%)`. Erlaubt sind Zahlen,
+  `+ - * / ^`, Klammern und `%`. Die Zelle zeigt das Ergebnis, beim Anklicken die Formel.
+- **Fortschreiben (↦)**: Ein Betrag wird ab einem Ausgangsjahr in die Folgejahre übernommen,
+  optional mit jährlicher Veränderung in %. Die fortgeschriebenen Zellen ziehen automatisch mit,
+  wenn der Betrag im Ausgangsjahr geändert wird.
+- **Richtwerte** (Schritt 2) sind benannte Beträge, z. B. Personalkostensätze des BMF, mit
+  einem Wert je Jahr. Ein Wert gilt ab seinem Jahr, bis ein späteres Jahr einen neuen hat.
+  In Formeln: `=PK_gD*0,5`. Beim Tippen erscheinen Vorschläge (alle: Strg+Leertaste).
+  Ändert sich ein Richtwert, rechnen alle Formeln neu; beim Umbenennen werden die Formeln
+  angepasst; ein verwendeter Richtwert lässt sich nicht löschen.
+  Wird eine Formel mit Richtwerten fortgeschrieben, gilt in jedem Jahr der Richtwert dieses Jahres.
+- Buchstaben werden in Betragsfeldern nur innerhalb von Formeln (nach `=`) angenommen.
+- Im Excel-Export stehen Formeln und Fortschreibungen als Excel-Formeln; Richtwerte stehen
+  auf einem eigenen Blatt, auf das die Formeln jahresgenau verweisen.
+
 ## Berechnung
 
 - Barwert = Σ Betrag(Jahr) × 1 / (1 + Zinssatz)^(Jahr − Bezugsjahr); Kosten negativ, Nutzen positiv.
