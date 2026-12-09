@@ -78,7 +78,7 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .schritt .txt strong { display: block; font-weight: 600; font-size: .95rem; }
 .schritt .txt small { color: var(--leise); font-size: .78rem; }
 
-main { padding: 26px 32px 60px; max-width: 1500px; outline: none; }
+main { padding: 26px 32px 120px; max-width: 1500px; outline: none; }
 .seitenkopf { margin-bottom: 18px; }
 .seitenkopf p { color: var(--leise); margin: 6px 0 0; max-width: 75ch; }
 .kennwert { font-size: .8rem; font-weight: 600; background: var(--primaer-hell); color: var(--primaer); padding: 3px 8px; border-radius: 6px; vertical-align: middle; }
@@ -130,7 +130,8 @@ input.ungueltig { border-color: var(--kosten) !important; background: var(--kost
 
 /* Zweispaltig mit Seitenleiste */
 .zweispaltig { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 18px; align-items: start; }
-.klebrig { position: sticky; top: 75px; }
+.seitenleiste { align-self: stretch; }
+.klebrig { position: sticky; top: 75px; max-height: calc(100vh - 90px); overflow-y: auto; padding: 2px 4px 6px 2px; margin: -2px -4px 0 -2px; }
 .summen { margin: 0; }
 .summen div { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid var(--linie); }
 .summen dt { color: var(--leise); }
@@ -160,9 +161,6 @@ table { border-collapse: collapse; width: 100%; }
 .erfassung tr.kr.fokus th { box-shadow: inset 3px 0 0 var(--primaer); }
 .krname { border: 0; background: none; text-align: left; padding: 2px 0; cursor: pointer; }
 .krname:hover { color: var(--primaer); text-decoration: underline; }
-.tag { display: inline-block; font-size: .7rem; font-weight: 600; padding: 1px 6px; border-radius: 4px; margin-left: 4px; vertical-align: 1px; }
-.tag.kosten { background: var(--kosten-hell); color: var(--kosten); }
-.tag.nutzen { background: var(--nutzen-hell); color: var(--nutzen); }
 input.zahl {
   width: 100%; min-width: 92px; text-align: right; border: 1px solid transparent; border-radius: 5px; padding: 5px 7px;
   background: #f3f6f9; font-variant-numeric: tabular-nums;
@@ -241,11 +239,22 @@ td.bester { background: var(--nutzen-hell); color: var(--nutzen); }
 .summenleiste dt { font-size: .74rem; color: var(--leise); }
 .summenleiste dd { margin: 0; font-weight: 650; font-variant-numeric: tabular-nums; text-align: right; }
 .summenleiste .gesamt dd { font-size: 1.1rem; }
-.info-i {
-  display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; font-size: .68rem; font-weight: 700;
-  border: 1px solid #9fb2c8; color: #6d8199; margin-left: 2px; font-style: italic; font-family: Georgia, serif;
+.krzeile { display: flex; align-items: flex-start; gap: 8px; }
+.krzeile .krname { flex: 1; min-width: 0; }
+.kn {
+  flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 5px; margin-top: 1px;
+  font-size: .72rem; font-weight: 700; line-height: 1;
 }
-.krname[aria-expanded="true"] .info-i { background: var(--primaer); border-color: var(--primaer); color: #fff; }
+.kn.k { background: var(--kosten-hell); color: var(--kosten); }
+.kn.n { background: var(--nutzen-hell); color: var(--nutzen); }
+.legende-zellen .kn { margin-left: 10px; width: 18px; height: 18px; }
+.legende-zellen .kn:first-child { margin-left: 0; }
+.infoknopf {
+  flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; padding: 0; margin-top: 1px; cursor: pointer;
+  font: italic 700 .72rem Georgia, serif; background: #fff; border: 1px solid #9fb2c8; color: #6d8199;
+}
+.infoknopf:hover { border-color: var(--primaer); color: var(--primaer); }
+.infoknopf[aria-expanded="true"] { background: var(--primaer); border-color: var(--primaer); color: #fff; }
 .erfassung tr.info td { background: #f6f9fd; padding: 4px 18px 10px 30px; border-bottom: 1px solid var(--linie); }
 .erfassung tr.info .hilfetext { max-height: none; max-width: 95ch; }
 .erfassung tbody th { min-width: 250px; }
@@ -304,13 +313,13 @@ dialog#fortdialog::backdrop { background: rgba(20, 35, 50, .35); }
 .knopfgruppe { display: flex; gap: 8px; flex-wrap: wrap; }
 .erfassung.richtwerte th.links { text-align: left; }
 .erfassung.richtwerte tbody td { padding: 4px 4px; }
-.erfassung.richtwerte td:first-child { padding-left: 18px; }
+.erfassung.richtwerte tr.rw-erste td:first-child { padding-left: 18px; }
 .erfassung.richtwerte input:not(.zahl) {
   width: 100%; border: 1px solid transparent; border-radius: 5px; padding: 5px 7px; background: #f3f6f9;
 }
 .erfassung.richtwerte input:not(.zahl):focus { background: #fff; border-color: var(--primaer); outline: none; box-shadow: 0 0 0 3px #d6e4f2; }
 .erfassung.richtwerte input.rw-name { font-family: ui-monospace, "DejaVu Sans Mono", monospace; font-weight: 600; min-width: 110px; }
-.erfassung.richtwerte td:nth-child(2) input { min-width: 300px; }
+.erfassung.richtwerte tr.rw-erste td:nth-child(2) input { min-width: 260px; }
 .erfassung.richtwerte input.rw-einheit { width: 74px; }
 .erfassung.richtwerte input.zahl.geerbt::placeholder { color: #9aa8b6; font-style: italic; }
 .erfassung.richtwerte input.zahl::placeholder { color: #b0bac5; }
@@ -360,3 +369,13 @@ input.zahl.fehler { background: var(--warn-hell); box-shadow: inset 3px 0 0 var(
 
 /* Versionsnummer */
 .version { font-size: .72rem; font-weight: 500; color: var(--leise); background: #eef1f5; padding: 1px 6px; border-radius: 8px; margin-left: 4px; vertical-align: 1px; }
+
+/* Richtwerte: hw/nhw-Zeilen */
+.erfassung.richtwerte td[rowspan] { vertical-align: middle; }
+.erfassung.richtwerte tr.rw-erste td { border-top: 1px solid var(--linie); border-bottom: 1px dashed #edf0f4; }
+.erfassung.richtwerte tr.rw-zweite td { border-bottom: 0; }
+td.anteil { white-space: nowrap; padding: 4px 8px !important; }
+td.anteil .btn.klein { padding: 1px 7px; font-size: .74rem; margin-left: 4px; }
+.anteil-tag { display: inline-block; min-width: 34px; text-align: center; font-size: .72rem; font-weight: 600; padding: 1px 8px; border-radius: 10px; }
+.anteil-tag.hw { background: var(--primaer-hell); color: var(--primaer); }
+.anteil-tag.nh { background: #eef1f5; color: var(--leise); }

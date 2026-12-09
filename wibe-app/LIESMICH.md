@@ -24,7 +24,8 @@ und macOS gleich.
   optional mit jährlicher Veränderung in %. Die fortgeschriebenen Zellen ziehen automatisch mit,
   wenn der Betrag im Ausgangsjahr geändert wird.
 - **Richtwerte** (Schritt 2) sind benannte Beträge, z. B. Personalkostensätze des BMF, mit
-  einem Wert je Jahr. Ein Wert gilt ab seinem Jahr, bis ein späteres Jahr einen neuen hat.
+  getrennten Werten je Jahr für haushaltswirksam (hw) und nicht haushaltswirksam (nhw). Ein Wert gilt ab seinem
+  Jahr, bis ein späteres Jahr einen neuen hat. In einer Formel gilt der Satz des Anteils, in dessen Zelle sie steht.
   In Formeln: `=PK_gD*0,5`. Beim Tippen erscheinen Vorschläge (alle: Strg+Leertaste).
   Ändert sich ein Richtwert, rechnen alle Formeln neu; beim Umbenennen werden die Formeln
   angepasst; ein verwendeter Richtwert lässt sich nicht löschen.

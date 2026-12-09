@@ -57,6 +57,11 @@
   function pruefen(d) {
     if (!d || !d.projekt || !Array.isArray(d.alternativen) || !d.alternativen.length) throw new Error("Keine gültige WiBe-Projektdatei.");
     if (!Array.isArray(d.richtwerte)) d.richtwerte = [];
+    // Älteres Format (ein Wert je Jahr) -> getrennt nach haushaltswirksam/nicht haushaltswirksam; Werte gelten zunächst für beide.
+    d.richtwerte.forEach((r) => {
+      if (!r.werte || (!r.werte.hw && !r.werte.nh)) { const alt = r.werte || {}; r.werte = { hw: { ...alt }, nh: { ...alt } }; }
+      r.werte.hw = r.werte.hw || {}; r.werte.nh = r.werte.nh || {};
+    });
     return d;
   }
   let speicherTimer;
@@ -109,19 +114,22 @@
   }
 
   // ---------- Richtwerte ----------
-  // {id, name, bezeichnung, einheit, werte: {jahr: betrag}}; ein Wert gilt ab seinem Jahr bis zum nächsten eingetragenen.
+  // {id, name, bezeichnung, einheit, werte: {hw: {jahr: betrag}, nh: {jahr: betrag}}}
+  // Ein Wert gilt ab seinem Jahr bis zum nächsten eingetragenen. In einer Formel zählt der Anteil der Zelle.
+  const ANTEIL_NAME = { hw: "haushaltswirksam", nh: "nicht haushaltswirksam" };
   const findeRichtwert = (name) => S.richtwerte.find((r) => r.name.toLowerCase() === String(name).toLowerCase());
-  function richtwertImJahr(r, jahr) {
-    const js = Object.keys(r.werte).map(Number).filter((j) => r.werte[j] !== null && r.werte[j] !== "" && isFinite(r.werte[j])).sort((a, b) => a - b);
+  function richtwertImJahr(r, jahr, anteil) {
+    const w = r.werte[anteil] || {};
+    const js = Object.keys(w).map(Number).filter((j) => w[j] !== null && w[j] !== "" && isFinite(w[j])).sort((a, b) => a - b);
     if (!js.length) return null;
     const passend = js.filter((j) => j <= jahr).pop();
-    return { wert: +r.werte[passend ?? js[0]], ausJahr: passend ?? js[0], eigen: passend === jahr };
+    return { wert: +w[passend ?? js[0]], ausJahr: passend ?? js[0], eigen: passend === jahr };
   }
-  function richtwertWert(name, jahr) {
+  function richtwertWert(name, jahr, anteil) {
     const r = findeRichtwert(name);
     if (!r) throw new Error(`Richtwert „${name}“ ist nicht angelegt`);
-    const x = richtwertImJahr(r, jahr);
-    if (!x) throw new Error(`Richtwert „${r.name}“ hat noch keinen Wert`);
+    const x = richtwertImJahr(r, jahr, anteil);
+    if (!x) throw new Error(`Richtwert „${r.name}“ hat für „${ANTEIL_NAME[anteil]}“ noch keinen Wert`);
     return x.wert;
   }
   const namenInFormel = (f) => { try { return formelTokens(f).filter((x) => x.name).map((x) => x.name.toLowerCase()); } catch (e) { return []; } };
@@ -143,7 +151,7 @@
     }
   }
 
-  function formelAuswerten(t, jahr) {
+  function formelAuswerten(t, jahr, anteil) {
     const tk = formelTokens(t);
     if (!tk.length) throw new Error("die Formel ist leer");
     let i = 0;
@@ -164,7 +172,7 @@
       const x = tk[i++];
       if (!x) throw new Error("die Formel ist unvollständig");
       if (x.z !== undefined) return x.z;
-      if (x.name !== undefined) return richtwertWert(x.name, jahr);
+      if (x.name !== undefined) return richtwertWert(x.name, jahr, anteil);
       if (x.op === "(") { const v = ausdruck(); if (!op(")")) throw new Error("schließende Klammer fehlt"); return v; }
       throw new Error(`„${x.op}“ an dieser Stelle nicht erwartet`);
     };
@@ -177,9 +185,9 @@
   const formelExcel = (t, nameRef) => formelTokens(t).map((x) => (x.z !== undefined ? String(x.z) : x.name !== undefined ? nameRef(x.name) : x.op)).join("");
 
   // Eingabe eines Betragsfelds lesen: Zahl oder Formel. Wirft bei Fehlern.
-  function betragLesen(text, jahr) {
+  function betragLesen(text, jahr, anteil) {
     const t = String(text).trim();
-    if (t.startsWith("=")) return { v: formelAuswerten(t, jahr), formel: t };
+    if (t.startsWith("=")) return { v: formelAuswerten(t, jahr, anteil), formel: t };
     const v = zahlLesen(t);
     if (Number.isNaN(v)) throw new Error("keine gültige Zahl");
     return { v, formel: null };
@@ -203,14 +211,14 @@
     if (!f) return;
     const start = +e[anteil][f.ab] || 0, fx = e.formel[anteil][f.ab];
     for (let j = f.ab + 1; j <= f.bis; j++) {
-      e[anteil][j] = fortBasis(fx, start, j) * Math.pow(1 + f.p / 100, j - f.ab);
+      e[anteil][j] = fortBasis(fx, start, j, anteil) * Math.pow(1 + f.p / 100, j - f.ab);
       delete e.formel[anteil][j];
     }
   }
   // Ist der Startbetrag eine Formel mit Richtwerten, wird sie mit den Richtwerten des jeweiligen Jahres gerechnet.
-  function fortBasis(fx, start, j) {
+  function fortBasis(fx, start, j, anteil) {
     if (!fx || !namenInFormel(fx).length) return start;
-    try { return formelAuswerten(fx, j); } catch (err) { return start; }
+    try { return formelAuswerten(fx, j, anteil); } catch (err) { return start; }
   }
 
   // Alle Formeln neu rechnen (z. B. nach Änderung eines Richtwerts). Fehler werden gesammelt;
@@ -223,7 +231,7 @@
       if (!e.formel) continue;
       for (const an of ["hw", "nh"]) {
         for (const [j, f] of Object.entries(e.formel[an])) {
-          try { e[an][j] = formelAuswerten(f, +j); } catch (err) { formelFehler.set(fehlerSchluessel(a, nr, an, j), err.message); }
+          try { e[an][j] = formelAuswerten(f, +j, an); } catch (err) { formelFehler.set(fehlerSchluessel(a, nr, an, j), err.message); }
         }
         fortAnwenden(e, an);
       }
@@ -286,7 +294,7 @@
     const alts = S.alternativen;
     if (s.id === "projekt") return S.projekt.zinssatz === null || S.projekt.zinssatz === "" ? { text: "Zinssatz fehlt", warn: true } : { text: "vollständig", ok: true };
     if (s.id === "richtwerte") {
-      const n = S.richtwerte.length, ohne = S.richtwerte.filter((r) => !Object.values(r.werte).some((v) => v !== null && v !== "")).length;
+      const n = S.richtwerte.length, ohne = S.richtwerte.filter((r) => !["hw", "nh"].some((a) => Object.values(r.werte[a]).some((v) => v !== null && v !== ""))).length;
       if (!n) return { text: "optional" };
       return ohne ? { text: `${ohne} ohne Wert`, warn: true } : { text: n + (n === 1 ? " Richtwert" : " Richtwerte"), ok: true };
     }
@@ -375,33 +383,40 @@
     const J = jahre();
     const zeilen = S.richtwerte.map((r, i) => {
       const verw = richtwertVerwendung(r.name);
-      return `<tr data-rwid="${r.id}">
-        <td><input class="rw-name" data-rw="${r.id}" data-rwfeld="name" value="${h(r.name)}" aria-label="Name" spellcheck="false" autocomplete="off"></td>
-        <td><input data-rw="${r.id}" data-rwfeld="bezeichnung" value="${h(r.bezeichnung)}" aria-label="Bezeichnung" placeholder="Wofür steht der Wert?"></td>
-        <td><input class="rw-einheit" data-rw="${r.id}" data-rwfeld="einheit" value="${h(r.einheit)}" aria-label="Einheit" placeholder="€"></td>
-        ${J.map((j) => {
-          const x = richtwertImJahr(r, j);
-          const eigen = r.werte[j] !== undefined && r.werte[j] !== null && r.werte[j] !== "";
-          return `<td><input class="zahl ${eigen ? "" : "geerbt"}" data-rw="${r.id}" data-rwj="${j}" value="${eigen ? h(zahlZeigen(r.werte[j])) : ""}"
-            placeholder="${x ? h(zahlZeigen(x.wert)) : "–"}" title="${eigen ? "" : x ? `Übernommen aus ${x.ausJahr}` : "Noch kein Wert"}" aria-label="${h(r.name)} ${j}" autocomplete="off"></td>`;
-        }).join("")}
-        <td class="verwendung" title="${h(verw.join("\n"))}">${verw.length ? `${verw.length}×` : "–"}</td>
-        <td><button class="btn klein gefahr" data-aktion="rw-loeschen" data-i="${i}" aria-label="Richtwert ${h(r.name)} löschen">✕</button></td></tr>`;
+      const werte = (an) => J.map((j) => {
+        const x = richtwertImJahr(r, j, an), w = r.werte[an][j];
+        const eigen = w !== undefined && w !== null && w !== "";
+        return `<td><input class="zahl ${eigen ? "" : "geerbt"}" data-rw="${r.id}" data-rwa="${an}" data-rwj="${j}" value="${eigen ? h(zahlZeigen(w)) : ""}"
+          placeholder="${x ? h(zahlZeigen(x.wert)) : "–"}" title="${eigen ? "" : x ? `Übernommen aus ${x.ausJahr}` : "Noch kein Wert"}" aria-label="${h(r.name)} ${ANTEIL_NAME[an]} ${j}" autocomplete="off"></td>`;
+      }).join("");
+      return `<tr class="rw-erste" data-rwid="${r.id}">
+        <td rowspan="2"><input class="rw-name" data-rw="${r.id}" data-rwfeld="name" value="${h(r.name)}" aria-label="Name" spellcheck="false" autocomplete="off"></td>
+        <td rowspan="2"><input data-rw="${r.id}" data-rwfeld="bezeichnung" value="${h(r.bezeichnung)}" aria-label="Bezeichnung" placeholder="Wofür steht der Wert?"></td>
+        <td rowspan="2"><input class="rw-einheit" data-rw="${r.id}" data-rwfeld="einheit" value="${h(r.einheit)}" aria-label="Einheit" placeholder="€"></td>
+        <td class="anteil"><span class="anteil-tag hw" title="haushaltswirksam">hw</span></td>
+        ${werte("hw")}
+        <td rowspan="2" class="verwendung" title="${h(verw.join("\n"))}">${verw.length ? `${verw.length}×` : "–"}</td>
+        <td rowspan="2"><button class="btn klein gefahr" data-aktion="rw-loeschen" data-i="${i}" aria-label="Richtwert ${h(r.name)} löschen">✕</button></td></tr>
+        <tr class="rw-zweite"><td class="anteil"><span class="anteil-tag nh" title="nicht haushaltswirksam">nhw</span>
+          <button class="btn klein" data-aktion="rw-kopieren" data-i="${i}" title="Die Werte von „haushaltswirksam“ hier übernehmen">= hw</button></td>
+        ${werte("nh")}</tr>`;
     }).join("");
     const beispiel = S.richtwerte[0] ? S.richtwerte[0].name : "PK_gD";
     return `<header class="seitenkopf"><h1>Richtwerte</h1>
       <p>Richtwerte sind benannte Beträge, zum Beispiel Personalkostensätze aus dem Rundschreiben des BMF.
       In jeder Betragszelle können Sie sie in Formeln verwenden, etwa <code>=${h(beispiel)}*0,5</code> für eine halbe Stelle.
+      Jeder Richtwert hat getrennte Werte für <strong>haushaltswirksam (hw)</strong> und <strong>nicht haushaltswirksam (nhw)</strong>:
+      In einer Formel gilt automatisch der Satz des Anteils, in dessen Zelle sie steht.
       Ändert sich ein Satz, rechnen alle Formeln automatisch neu.</p></header>
       <section class="karte tabelle-karte">
         <div class="karte-kopf"><h2>Richtwerte dieses Projekts</h2>
           <div class="knopfgruppe"><button class="btn" data-aktion="rw-vorlage" title="Fügt Namen für die üblichen Kostensätze ein – die Beträge tragen Sie selbst ein">Vorlage Kostensätze einfügen</button>
           <button class="btn primaer" data-aktion="rw-neu">+ Richtwert</button></div></div>
         ${S.richtwerte.length ? `<div class="scroll"><table class="erfassung richtwerte">
-          <thead><tr><th scope="col" class="krsp">Name in Formeln</th><th scope="col" class="links">Bezeichnung</th><th scope="col" class="links">Einheit</th>
+          <thead><tr><th scope="col" class="krsp">Name in Formeln</th><th scope="col" class="links">Bezeichnung</th><th scope="col" class="links">Einheit</th><th scope="col" class="links" title="haushaltswirksam / nicht haushaltswirksam">Anteil</th>
             ${J.map((j) => `<th scope="col">${j}</th>`).join("")}<th scope="col" title="Anzahl der Formeln, die diesen Richtwert verwenden">Verwendet</th><th></th></tr></thead>
           <tbody>${zeilen}</tbody></table></div>
-          <p class="hinweis klein innen">Ein Betrag gilt ab seinem Jahr, bis ein späteres Jahr einen neuen Betrag hat. Grau dargestellte Werte sind übernommen.
+          <p class="hinweis klein innen">Ein Betrag gilt ab seinem Jahr, bis ein späteres Jahr einen neuen Betrag hat. Grau dargestellte Werte sind übernommen. „= hw“ kopiert die haushaltswirksamen Werte in die nicht haushaltswirksame Zeile.
             Namen beginnen mit einem Buchstaben und enthalten nur Buchstaben, Ziffern und _. Groß- und Kleinschreibung spielt in Formeln keine Rolle.</p>`
           : `<div class="leerzustand"><p>Noch keine Richtwerte angelegt.</p><p class="hinweis klein">Legen Sie einen Richtwert an oder fügen Sie die Vorlage mit den üblichen Kostensätzen ein.</p></div>`}
       </section>
@@ -448,8 +463,11 @@
       const e = alt.m[c.nr];
       const r = e ? e[anteil === "hw" ? "rhw" : "rnh"] : null;
       return `<tr class="kr ${ui.hilfe === c.nr ? "fokus" : ""}" data-nr="${c.nr}">
-        <th scope="row"><button class="krname" data-hilfe="${c.nr}" aria-expanded="${ui.hilfe === c.nr}" title="Erläuterung ein-/ausblenden"><span class="knr">${c.nr}</span> ${h(c.titel)} <span class="info-i" aria-hidden="true">i</span></button>
-          <span class="tag ${c.kosten ? "kosten" : "nutzen"}">${c.kosten ? "Kosten" : "Nutzen"}</span></th>
+        <th scope="row"><div class="krzeile">
+          <span class="kn ${c.kosten ? "k" : "n"}" title="${c.kosten ? "Kosten" : "Nutzen"}" role="img" aria-label="${c.kosten ? "Kosten" : "Nutzen"}">${c.kosten ? "K" : "N"}</span>
+          <button class="krname" data-hilfe="${c.nr}" aria-expanded="${ui.hilfe === c.nr}" title="Erläuterung ein-/ausblenden"><span class="knr">${c.nr}</span> ${h(c.titel)}</button>
+          <button class="infoknopf" data-hilfe="${c.nr}" aria-expanded="${ui.hilfe === c.nr}" aria-label="Erläuterung zu ${h(c.titel)} ein-/ausblenden" title="Erläuterung ein-/ausblenden">i</button>
+        </div></th>
         ${J.map((j) => zelle(c, e, j)).join("")}
         <td class="fort-sp">${(() => {
           const f = fortRegel(e, anteil);
@@ -490,7 +508,7 @@
           : ` – mit <button class="link" data-schritt="richtwerte">Richtwerten</button> auch Kostensätze wie <code>=PK_gD*0,5</code>`}.
         Mit <span class="fortknopf mini">↦</span> wird ein Betrag periodisch in die Folgejahre fortgeschrieben.
         Ein Klick auf ein Kriterium blendet die Erläuterung aus dem Katalog ein.</p>
-      <p class="legende-zellen"><span class="lz formel"></span> Formel <span class="lz abgeleitet"></span> fortgeschrieben</p>
+      <p class="legende-zellen"><span class="kn k">K</span> Kosten <span class="kn n">N</span> Nutzen <span class="lz formel"></span> Formel <span class="lz abgeleitet"></span> fortgeschrieben</p>
       ${karten}
       ${weiterZurueck()}`;
   }
@@ -661,7 +679,7 @@
         const v = zahlLesen(el.value);
         el.classList.toggle("ungueltig", Number.isNaN(v));
         if (Number.isNaN(v)) return;
-        if (v === null) delete r.werte[el.dataset.rwj]; else r.werte[el.dataset.rwj] = v;
+        if (v === null) delete r.werte[el.dataset.rwa][el.dataset.rwj]; else r.werte[el.dataset.rwa][el.dataset.rwj] = v;
         el.classList.toggle("geerbt", v === null);
         rwZeileAktualisieren(r);
         neuBerechnen(); speichern(); renderNav(); return;
@@ -681,7 +699,7 @@
       const alt = aktAlt(), an = ui.anteil, j = +el.dataset.j;
       let r;
       vorschlaegeZeigen(el);
-      try { r = betragLesen(el.value, j); } catch (err) {
+      try { r = betragLesen(el.value, j, an); } catch (err) {
         el.classList.add("ungueltig"); el.title = "Ungültig: " + err.message; return;
       }
       const e = eintrag(alt, el.dataset.nr);
@@ -712,7 +730,7 @@
   }
   function rwZeileAktualisieren(r) {
     for (const inp of $$(`input[data-rw="${r.id}"][data-rwj]`)) {
-      const x = richtwertImJahr(r, +inp.dataset.rwj);
+      const x = richtwertImJahr(r, +inp.dataset.rwj, inp.dataset.rwa);
       inp.placeholder = x ? zahlZeigen(x.wert) : "–";
       if (!inp.value) inp.title = x ? `Übernommen aus ${x.ausJahr}` : "Noch kein Wert";
     }
@@ -814,8 +832,8 @@
     const rect = el.getBoundingClientRect();
     vs.box.style.left = Math.min(rect.left, window.innerWidth - 380) + "px";
     vs.box.style.top = rect.bottom + 4 + "px";
-    vs.box.innerHTML = `<div class="vs-kopf">Richtwerte für ${jahr} · ↑↓ wählen, Enter übernehmen</div>` + liste.map((r, i) => {
-      const x = richtwertImJahr(r, jahr);
+    vs.box.innerHTML = `<div class="vs-kopf">Richtwerte für ${jahr}, ${ui.anteil === "hw" ? "haushaltswirksam" : "nicht haushaltswirksam"} · ↑↓ wählen, Enter übernehmen</div>` + liste.map((r, i) => {
+      const x = richtwertImJahr(r, jahr, ui.anteil);
       return `<div class="vs-eintrag ${i === vs.i ? "aktiv" : ""}" role="option" aria-selected="${i === vs.i}" data-vs="${i}">
         <strong>${h(r.name)}</strong><span class="vs-bez">${h(r.bezeichnung)}</span><span class="vs-wert">${x ? h(zahlZeigen(x.wert)) + " " + h(r.einheit) : "kein Wert"}</span></div>`;
     }).join("");
@@ -915,16 +933,24 @@
       case "rw-neu": {
         let n = S.richtwerte.length + 1;
         while (findeRichtwert("RW" + n)) n++;
-        const r = { id: neueId(), name: "RW" + n, bezeichnung: "", einheit: "€", werte: {} };
+        const r = { id: neueId(), name: "RW" + n, bezeichnung: "", einheit: "€", werte: { hw: {}, nh: {} } };
         S.richtwerte.push(r); speichern(); neuZeichnen();
         const inp = $(`input[data-rw="${r.id}"][data-rwfeld="name"]`); if (inp) { inp.focus(); inp.select(); }
         return;
       }
       case "rw-vorlage": {
         const neu = RICHTWERT_VORLAGE.filter(([n]) => !findeRichtwert(n));
-        neu.forEach(([name, bezeichnung, einheit]) => S.richtwerte.push({ id: neueId(), name, bezeichnung, einheit, werte: {} }));
+        neu.forEach(([name, bezeichnung, einheit]) => S.richtwerte.push({ id: neueId(), name, bezeichnung, einheit, werte: { hw: {}, nh: {} } }));
         speichern(); neuZeichnen();
         hinweis(neu.length ? `${neu.length} Richtwerte eingefügt – bitte die Beträge aus dem aktuellen BMF-Rundschreiben eintragen.` : "Die Vorlage ist bereits vollständig vorhanden.");
+        return;
+      }
+      case "rw-kopieren": {
+        const r = S.richtwerte[+d.i];
+        if (Object.keys(r.werte.nh).length && !confirm(`Die Werte „nicht haushaltswirksam“ von ${r.name} durch die haushaltswirksamen ersetzen?`)) return;
+        r.werte.nh = { ...r.werte.hw };
+        neuBerechnen(); speichern(); neuZeichnen();
+        hinweis(`${r.name}: haushaltswirksame Werte als nicht haushaltswirksame übernommen.`);
         return;
       }
       case "rw-loeschen": {
@@ -986,7 +1012,7 @@
     const lesen = () => {
       const ab = +fe.ab.value, bis = +fe.bis.value, p = zahlLesen(fe.p.value) ?? 0;
       let start;
-      try { start = betragLesen(fe.betrag.value, +fe.ab.value); } catch (err) { return { fehler: "Betrag: " + err.message }; }
+      try { start = betragLesen(fe.betrag.value, +fe.ab.value, an); } catch (err) { return { fehler: "Betrag: " + err.message }; }
       if (Number.isNaN(p)) return { fehler: "Die Veränderung ist keine gültige Zahl." };
       if (bis <= ab) return { fehler: "Das Endjahr muss nach dem Ausgangsjahr liegen." };
       return { ab, bis, p, start };
@@ -995,7 +1021,7 @@
       const x = lesen();
       fe.betrag.classList.toggle("ungueltig", !!x.fehler && x.fehler.startsWith("Betrag"));
       if (x.fehler) { $(".vorschau", dlg).innerHTML = `<p class="fehlertext">${h(x.fehler)}</p>`; return; }
-      const reihe = J.filter((j) => j >= x.ab && j <= x.bis).map((j) => [j, (j === x.ab ? x.start.v || 0 : fortBasis(x.start.formel, x.start.v || 0, j)) * Math.pow(1 + x.p / 100, j - x.ab)]);
+      const reihe = J.filter((j) => j >= x.ab && j <= x.bis).map((j) => [j, (j === x.ab ? x.start.v || 0 : fortBasis(x.start.formel, x.start.v || 0, j, an)) * Math.pow(1 + x.p / 100, j - x.ab)]);
       $(".vorschau", dlg).innerHTML = `<table><tr>${reihe.map(([j]) => `<th>${j}</th>`).join("")}</tr>
         <tr>${reihe.map(([, v]) => `<td>${eur(v)}</td>`).join("")}</tr></table>`;
     };
@@ -1062,23 +1088,23 @@
     const blaetter = [];
     const kwRefs = [];
 
-    // Richtwerte: ein Wert je Jahr, damit Formeln jahresgenau darauf verweisen
+    // Richtwerte: je Richtwert eine Zeile für hw und eine für nhw, damit Formeln jahresgenau darauf verweisen
     const rwZeile = new Map();
-    const rwBlatt = { name: "Richtwerte", zeilen: [], breiten: [16, 40, 10, ...J.map(() => 14)], fixiert: [1, 3] };
+    const rwBlatt = { name: "Richtwerte", zeilen: [], breiten: [16, 40, 10, 22, ...J.map(() => 14)], fixiert: [1, 3] };
     if (S.richtwerte.length) {
       const z = rwBlatt.zeilen;
       z.push([{ v: "Richtwerte", s: "titel" }]);
-      z.push(["Ein Betrag gilt ab seinem Jahr, bis ein späteres Jahr einen neuen Betrag hat. Änderungen hier wirken auf alle Formeln."]);
-      z.push(["Name", "Bezeichnung", "Einheit", ...J].map((v) => ({ v, s: "kopf" })));
-      S.richtwerte.forEach((r) => {
-        rwZeile.set(r.name.toLowerCase(), z.length + 1);
-        z.push([{ v: r.name, s: "fett" }, r.bezeichnung, r.einheit, ...J.map((j) => { const x = richtwertImJahr(r, j); return x ? { v: x.wert, s: "zahl" } : ""; })]);
-      });
+      z.push(["Ein Betrag gilt ab seinem Jahr, bis ein späteres Jahr einen neuen Betrag hat. In Formeln gilt der Satz des Anteils der jeweiligen Zelle. Änderungen hier wirken auf alle Formeln."]);
+      z.push(["Name", "Bezeichnung", "Einheit", "Anteil", ...J].map((v) => ({ v, s: "kopf" })));
+      S.richtwerte.forEach((r) => ["hw", "nh"].forEach((an) => {
+        rwZeile.set(r.name.toLowerCase() + "|" + an, z.length + 1);
+        z.push([{ v: r.name, s: "fett" }, r.bezeichnung, r.einheit, ANTEIL_NAME[an], ...J.map((j) => { const x = richtwertImJahr(r, j, an); return x ? { v: x.wert, s: "zahl" } : ""; })]);
+      }));
     }
-    const rwRef = (jahr) => (name) => {
-      const zeile = rwZeile.get(name.toLowerCase()), ji = J.indexOf(jahr);
+    const rwRef = (jahr, an) => (name) => {
+      const zeile = rwZeile.get(name.toLowerCase() + "|" + an), ji = J.indexOf(jahr);
       if (!zeile || ji < 0) throw new Error("Richtwert fehlt");
-      return ref("Richtwerte", `$${sp(3 + ji)}$${zeile}`);
+      return ref("Richtwerte", `$${sp(4 + ji)}$${zeile}`);
     };
 
     // Monetäre Blätter je Alternative
@@ -1114,12 +1140,12 @@
                 if (fo && j > fo.ab && j <= fo.bis && ji > 0) {
                   const sf = e.formel[an][fo.ab];
                   if (sf && namenInFormel(sf).length) {
-                    try { return { f: `(${formelExcel(sf, rwRef(j))})*(1+${fo.p / 100})^${j - fo.ab}`, v, s: "eur" }; } catch (err) { /* unten als Kette */ }
+                    try { return { f: `(${formelExcel(sf, rwRef(j, an))})*(1+${fo.p / 100})^${j - fo.ab}`, v, s: "eur" }; } catch (err) { /* unten als Kette */ }
                   }
                   return { f: `${jSp(ji - 1)}${r}*(1+${fo.p / 100})`, v, s: "eur" };
                 }
                 const fx = e && e.formel && e.formel[an][j];
-                if (fx) { try { return { f: formelExcel(fx, rwRef(j)), v, s: "eur" }; } catch (err) { /* als Wert exportieren */ } }
+                if (fx) { try { return { f: formelExcel(fx, rwRef(j, an)), v, s: "eur" }; } catch (err) { /* als Wert exportieren */ } }
                 return { v, s: "eur" };
               }),
               { v: risiko, s: "prozent" },

@@ -24,3 +24,6 @@ python3 werkzeuge/log.py --bump minor --art Funktion "Kurzbeschreibung"
 | 2026-12-09 19:08 | 0.3.0 | Funktion | Richtwerte als neuer Schritt (benannte Beträge je Jahr, Vorlage, Vorschlagsliste in Formeln, Umbenennen, Löschsperre, Excel-Blatt „Richtwerte“); Fortschreiben-Dialog oben verankert; Fehler bei Fortschreiben mit Richtwerten behoben | rekonstruiert |
 | 2026-12-09 19:10 | 0.3.0 | Verwaltung | Commit `b6c22e4` auf GitHub gepusht | rekonstruiert |
 | 2026-12-09 19:15 | 0.4.0 | Funktion | Versionsnummer (version.js, im Kopf der App, in .wibe.json und im Excel-Export) und Entwicklungslog mit Zeitstempeln; Hilfsskript werkzeuge/log.py | live |
+| 2026-12-09 19:51 | 0.4.1 | Oberfläche | Kosten/Nutzen als K (rot) und N (grün) vor dem Kriterium, Info-Knopf (i) ans Zeilenende; Seitenleiste mit Summen und Erläuterung bleibt beim Scrollen stehen und wird bei langem Text selbst scrollbar; mehr Platz am Seitenende | live |
+| 2026-12-09 19:53 | 0.5.0 | Funktion | Richtwerte getrennt nach haushaltswirksam (hw) und nicht haushaltswirksam (nhw): zwei Zeilen je Richtwert, Formeln nutzen automatisch den Satz ihres Anteils, Knopf „= hw“ zum Kopieren, Excel-Blatt mit getrennten Zeilen; ältere Projektdateien werden übernommen (Werte gelten dann für beide Anteile) | live |
+| 2026-12-09 19:57 | 0.5.0 | Verwaltung | Version 0.5.0 committet und auf GitHub gepusht | live |
