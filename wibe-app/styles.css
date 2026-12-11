@@ -24,7 +24,7 @@
   --sans: 'Segoe UI', 'Ubuntu', 'Cantarell', 'Helvetica Neue', Arial, sans-serif;
   --mono: 'Cascadia Code', 'Consolas', 'JetBrains Mono', 'Ubuntu Mono', 'Courier New', monospace;
 }
-/* ── helles Thema (Umschalter ◐ im Kopf) ───────────────────── */
+/* ── helles Thema (Umschalter ☀/☾ im Kopf) ───────────────────── */
 html.light {
   color-scheme: light;
   --bg: #ffffff; --sf: #f6f8fa; --sf2: #eaeef2; --bd: #d0d7de; --tx: #1f2328; --tx2: #57606a;
@@ -92,6 +92,7 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .btn.primaer { background: var(--primaer); border-color: var(--primaer); color: var(--bg); font-weight: 600; }
 .btn.primaer:hover:not(:disabled) { background: color-mix(in srgb, var(--acc) 80%, var(--tx)); color: var(--bg); }
 .btn.klein { padding: 4px 10px; font-size: .73rem; }
+.btn[data-aktion="thema"] { font-family: var(--sans); font-size: 1.05rem; line-height: 1; padding: 5px 11px; }   /* ☀/☾ in der Textschrift, Mono-Schriften haben sie oft nicht */
 .btn.gross { padding: 11px 22px; font-size: .9rem; }
 .btn.gefahr { color: var(--red); border-color: color-mix(in srgb, var(--red) 50%, transparent); }
 .btn.gefahr:hover:not(:disabled) { background: var(--red); color: var(--bg); border-color: var(--red); }
@@ -121,6 +122,13 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .schritt .nr.warn { background: var(--warn-hell); border-color: var(--warn); color: var(--warn); }
 .schritt .txt strong { display: block; font-weight: 600; font-size: .95rem; }
 .schritt .txt small { color: var(--leise); font-size: .78rem; }
+/* B eingeklappt: nur Nummern mit Status, Name als Tooltip (title) */
+.nav-umschalter { margin-top: 10px; border-top: 1px solid var(--bd); border-radius: 0 0 8px 8px; padding-top: 12px; }
+.nav-umschalter .nr { border-style: dashed; }
+body.nav-zu .rahmen { grid-template-columns: 64px minmax(0, 1fr); }
+body.nav-zu .seitenspalte { padding: 18px 8px; }
+body.nav-zu .schritt { justify-content: center; padding: 8px 0; }
+body.nav-zu .schritt .txt, body.nav-zu .rechtliches-links { display: none; }
 
 main { padding: 26px 32px 120px; max-width: 1500px; outline: none; }
 /* C1 Seitenkopf: klebt unter der Kopfleiste, über die volle Breite von main */
@@ -458,7 +466,9 @@ body:has(#undo-toast.sichtbar) #toast { bottom: 76px; }
   .rahmen { grid-template-columns: 1fr; }
   .navigation ol { display: flex; overflow-x: auto; }
   .seitenspalte .klebe { position: static; }
-  .rechtliches-links { display: none; }
+  .rechtliches-links, .nav-umschalter { display: none; }
+  body.nav-zu .rahmen { grid-template-columns: 1fr; }
+  body.nav-zu .schritt .txt { display: block; }
   .schritt .txt small { display: none; }
   .raster2, .raster3 { grid-template-columns: 1fr; }
   .kopf { flex-wrap: wrap; position: static; height: auto; padding: 10px 20px; }
@@ -622,6 +632,23 @@ dialog#berichtdialog { width: min(680px, 94vw); }
 .speicherstatus:hover { text-decoration: underline; }
 .speicherstatus.warn { color: var(--warn); font-weight: 600; }
 .speicherstatus.warn::before { content: "● "; }
+
+/* Bedienung: Landkarte der Bereiche A–E */
+.landkarte {
+  display: grid; grid-template-columns: 70px 1fr 110px; grid-template-rows: 30px 150px; gap: 4px; margin: 12px 0 14px;
+  font-family: var(--mono); font-size: .68rem; color: var(--tx2);
+}
+.lk { border: 1px solid var(--bd); border-radius: 4px; background: var(--sf2); padding: 4px 6px; }
+.lk-a { grid-column: 1 / -1; color: var(--acc); }
+.lk-b { grid-row: 2; }
+.lk-c { grid-row: 2; position: relative; display: flex; flex-direction: column; gap: 4px; background: var(--bg); }
+.lk-c1 { background: var(--sf); }
+.lk-c2 { flex: 1; padding: 4px 6px; }
+.lk-e { position: absolute; bottom: 6px; left: 50%; transform: translateX(-50%); background: var(--tx); color: var(--bg); border: 0; white-space: nowrap; }
+.lk-d { grid-row: 2; background: var(--sf); box-shadow: -3px 0 8px var(--schatten-farbe); }
+.lk-liste { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 0 0 8px; font-size: .9rem; }
+.lk-liste dt { font-family: var(--mono); font-size: .78rem; font-weight: 600; color: var(--tx); white-space: nowrap; }
+.lk-liste dd { margin: 0; color: var(--tx2); }
 
 /* Impressum / Datenschutz */
 dialog.rechtliches .dialog { max-width: 720px; }

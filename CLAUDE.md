@@ -85,9 +85,10 @@ Ziel ist Aussehen und Bedienung des VerfahrensHub, schrittweise über mehrere Ve
 
 - **Keine Hex-Werte unterhalb des Token-Blocks** in `styles.css`; neue Farben über Tokens oder `color-mix`. Ausnahme: Excel-Export (feste Farben).
 - WiBe-eigene Namen (`--primaer`, `--kosten`, `--nutzen`, `--warn`, `--linie`, `--leise` …) sind nur Verweise auf die Tokens.
-- **Dunkel ist Standard**, hell über `html.light` (Knopf ◐, `themaUmschalten()`). Beide Themen prüfen.
+- **Dunkel ist Standard**, hell über `html.light` (Knopf ☀/☾ in der Textschrift – ◐ fehlt in Mono-Schriften; `themaUmschalten()`). Beide Themen prüfen.
 
-**Bedienmuster der Vorlage (Ziel, noch nicht überall umgesetzt):** Details/Editoren im Seitenbereich rechts statt in Dialogen; Speichern beim Verlassen; Löschen ohne Rückfrage mit „↶ Rückgängig“; Zeilenaktionen als Symbole ✏/🗑 mit `title` und `aria-label`; Tabellenkopf klebt; positiv formulieren.
+**Bedienmuster der Vorlage (umgesetzt mit 0.13–0.17, bei neuen Funktionen einhalten):** Details/Editoren im Seitenbereich rechts statt in Dialogen; Eingaben werden sofort übernommen (kein Speichern-Knopf in Editoren); Löschen ohne Rückfrage mit „↶ Rückgängig“; Zeilenaktionen als Symbole mit `title` und `aria-label`; Tabellenkopf klebt; Navigation einklappbar (`navUmschalten()`, `body.nav-zu`, `localStorage` `wibe-app-nav-zu`); positiv formulieren.
+- **Landkarte der Oberfläche** (Bereiche A Kopfleiste, B Navigation, C1 Seitenkopf, C2 Inhalt, D Seitenbereich, E Meldungen) steht im Reiter „Bedienung“ (`impressumDialog("bedienung")`, Knopf ? im Kopf). Bei Änderungen am Gerüst, an Knöpfen oder Tastenkürzeln dort mitpflegen.
 
 ## Testen
 - **Syntax:** `node --check wibe-app/app.js` (und andere geänderte JS-Dateien). `einzeldatei.py` prüft die zusammengefügte Datei selbst mit node.
@@ -105,10 +106,9 @@ Ziel ist Aussehen und Bedienung des VerfahrensHub, schrittweise über mehrere Ve
 - `wibe-app/impressum.js` bleibt **im Repository leer** (Vorlage für den Bereitsteller; Anbieter ist, wer die App anderen anbietet, nicht der Autor). Ohne `anbieter` heißt der Link „Über die App“ (`hatAnbieter()`, `impressumTitel()`), mit Angaben „Impressum“. Eigene Angaben nur in die selbst bereitgestellte Kopie, nie committen.
 
 ## Aktueller Stand
-App-Version **0.16.0** (2026-12-11), Angleichung der Oberfläche Stufe 1–4 erledigt. Dateiformat `DATEI_VERSION = 1`. Einzeldatei mit CSP läuft fehlerfrei (Firefox).
+App-Version **0.17.0** (2026-12-11), Angleichung der Oberfläche an die Vorlage abgeschlossen (Stufen 1–5). Dateiformat `DATEI_VERSION = 1`. Einzeldatei mit CSP läuft fehlerfrei (Firefox).
 
 ## Offene Punkte
-- Stufe 5: Navigation einklappbar (« unten), Landkarte der Bereiche in der Hilfe.
 - Zu entscheiden: K/N weiter rot/grün (Bewertungsfarbe) oder Kennfarben.
 - Nutzer testet, ob der WiBe-Kalkulator unsere XML-Exporte (Projekt, Katalog) importiert.
 - Rechenergebnisse mit dem Altprogramm vergleichen, besonders Risikowert (WiBe KW/R): dort Risiko je Jahr, hier je Kriterium (je Jahr optional).

@@ -130,3 +130,14 @@ eines Katalogs mit Datenverlust). Lösch-Knöpfe zeigen 🗑 statt ✕, mit `tit
 **Getestet:** Firefox headless, je Löschstelle löschen → prüfen → Rückgängig → prüfen (14 Prüfungen bestanden,
 u. a. Reihenfolge bleibt erhalten, Fortschreibung samt Ausgangsjahr zurück, Rückgängig nach Verwerfen des
 Editors wird abgelehnt); keine Skript- oder CSP-Fehler.
+
+**0.17.0 Angleichung Stufe 5: Navigation und Landkarte** (2026-12-11, Nutzerauftrag): Navigation (B) über
+« unten einklappbar auf 64 px (nur Schrittnummern mit Status; Name und Stand als `title`/`aria-label` je
+Schritt), » klappt aus; Zustand in `localStorage` `wibe-app-nav-zu`; unter 800 px ohne Wirkung. Neuer Reiter
+„Bedienung“ im Fenster „Über die App“: Landkarte der Bereiche A–E als kleines Schema mit Erklärung und
+Tastenkürzel; erreichbar über ? in der Kopfleiste und den Link „Bedienung“ unten in der Navigation.
+Thema-Knopf zeigt jetzt ☀ (dunkel → hell) bzw. ☾ (hell → dunkel) in der Textschrift; ◐ wurde auf Linux in
+der Mono-Schrift winzig aus einer Ersatzschrift gezeichnet und war nicht erkennbar. Damit ist die
+Angleichung an die Vorlage (Stufen 1–5) abgeschlossen. **Getestet:** Firefox headless – Einklappen setzt
+Klasse, `aria-expanded=false`, speichert, Spaltenbreite 64 px, Tabelle passt weiter; Bedienung-Reiter in
+beiden Themen; Kopfleiste mit ☀; keine Skript- oder CSP-Fehler.

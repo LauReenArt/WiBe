@@ -140,6 +140,12 @@ gesperrter Alternativen als feste Werte aus.
 - Nutzwerte (WiBe Q, WiBe E bzw. je Nutzwertgruppe des Katalogs): Σ Gewicht × Punkte (0–10),
   höchstens 10 × Summe der Gewichte (bei 100 also 1000).
 
+## Bedienung
+
+Der Knopf **?** im Kopf (oder „Bedienung“ unten in der Navigation) zeigt eine Übersicht der Bereiche der
+Oberfläche und die Tastenkürzel. Die Navigation links lässt sich mit **«** auf die Schrittnummern
+einklappen und mit **»** wieder ausklappen; Name und Stand eines Schritts zeigt dann der Tooltip.
+
 ## Löschen und Rückgängig
 
 Alternativen, Richtwerte, Projektattribute, Positionen im Rechenblatt und Kriterien im Katalog-Editor
@@ -149,7 +155,7 @@ alten Stand an derselben Stelle wiederherstellt. Dasselbe gilt für „Rechenbla
 
 ## Hell und dunkel
 
-Standard ist das dunkle Thema. Der Knopf **◐** im Kopf schaltet auf hell um; die Wahl merkt sich
+Standard ist das dunkle Thema. Der Knopf **☀** im Kopf schaltet auf hell um (dann zeigt er ☾ für zurück); die Wahl merkt sich
 der Browser.
 
 ## Weitergeben

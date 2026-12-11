@@ -87,11 +87,31 @@
   const einst = (() => { try { return { autoSpeichern: true, ...JSON.parse(localStorage.getItem(EINSTELLUNGEN_SCHLUESSEL) || "{}") }; } catch (e) { return { autoSpeichern: true }; } })();
   let ungesichert = false; // Änderungen seit dem letzten Speichern als Datei bzw. Öffnen
 
-  // Thema: dunkel ist Standard, hell über html.light (Knopf ◐ im Kopf). Nur Bequemlichkeit je Browser.
+  // Thema: dunkel ist Standard, hell über html.light (Knopf ☀/☾ im Kopf). Nur Bequemlichkeit je Browser.
   const THEMA_SCHLUESSEL = "wibe-app-thema";
   try { if (localStorage.getItem(THEMA_SCHLUESSEL) === "hell") document.documentElement.classList.add("light"); } catch (e) { /* ohne Speicher: dunkel */ }
+  // Navigation (B) einklappen: nur Schrittnummern mit Status; Zustand je Browser.
+  const NAV_SCHLUESSEL = "wibe-app-nav-zu";
+  function navSetzen(zu) {
+    document.body.classList.toggle("nav-zu", zu);
+    const b = document.querySelector('[data-aktion="nav-zu"]');
+    if (b) {
+      b.setAttribute("aria-expanded", String(!zu));
+      b.title = zu ? "Navigation ausklappen" : "Navigation einklappen";
+      b.querySelector(".nr").textContent = zu ? "»" : "«";
+    }
+  }
+  function navUmschalten() {
+    const zu = !document.body.classList.contains("nav-zu");
+    navSetzen(zu);
+    try { localStorage.setItem(NAV_SCHLUESSEL, zu ? "1" : ""); } catch (e) { /* gilt nur bis zum Schließen */ }
+  }
+  try { if (localStorage.getItem(NAV_SCHLUESSEL)) navSetzen(true); } catch (e) { /* ohne Speicher: ausgeklappt */ }
+  const themaKnopf = () => { const b = document.querySelector('[data-aktion="thema"]'); if (b) b.textContent = document.documentElement.classList.contains("light") ? "☾" : "☀"; };
+  themaKnopf();
   function themaUmschalten() {
     const hell = document.documentElement.classList.toggle("light");
+    themaKnopf();
     try { localStorage.setItem(THEMA_SCHLUESSEL, hell ? "hell" : "dunkel"); } catch (e) { /* gilt nur bis zum Schließen */ }
   }
 
@@ -409,7 +429,8 @@
   function renderNav() {
     $("#schritte").innerHTML = SCHRITTE.map((s, i) => {
       const st = schrittStatus(s);
-      return `<li><button class="schritt ${ui.schritt === s.id ? "aktiv" : ""}" data-schritt="${s.id}" ${ui.schritt === s.id ? 'aria-current="step"' : ""}>
+      const beschr = `${s.titel} – ${st.text || s.untertitel}`;   // Tooltip/Name, wichtig bei eingeklappter Navigation
+      return `<li><button class="schritt ${ui.schritt === s.id ? "aktiv" : ""}" data-schritt="${s.id}" title="${h(beschr)}" aria-label="${h(`Schritt ${i + 1}: ${beschr}`)}" ${ui.schritt === s.id ? 'aria-current="step"' : ""}>
         <span class="nr ${st.ok ? "ok" : ""} ${st.warn ? "warn" : ""}">${st.ok && s.id !== "ergebnis" ? "✓" : i + 1}</span>
         <span class="txt"><strong>${h(s.titel)}</strong><small>${h(st.text || s.untertitel)}</small></span></button></li>`;
     }).join("");
@@ -1499,6 +1520,8 @@
       case "impressum": return impressumDialog("impressum");
       case "datenschutz": return impressumDialog("datenschutz");
       case "thema": return themaUmschalten();
+      case "nav-zu": return navUmschalten();
+      case "bedienung": return impressumDialog("bedienung");
       case "speichern": return dateiSpeichern();
       case "oeffnen": return $("#dateiwahl").click();
       case "excel": return exportiereExcel();
@@ -2647,6 +2670,27 @@
       <h3>Lizenz</h3>
       <p>Freie Software unter der MIT-Lizenz: Nutzung, Weitergabe und Änderung sind erlaubt, sofern der Lizenzhinweis erhalten bleibt. Die App enthält keine fremden Bibliotheken.</p>
       ${hatAnbieter() ? "" : `<p class="hinweis klein">Für die eigene, lokale Nutzung ist kein Impressum nötig. Wer die App anderen bereitstellt (Internet oder Intranet), trägt die Anbieterangaben in <code>impressum.js</code> ein; dann erscheint hier das Impressum.</p>`}`;
+    // Landkarte der Oberfläche (Bereiche A–E wie in der Vorlage) – bei Änderungen am Gerüst mitpflegen.
+    const bedienung = `<h2>Bedienung</h2>
+      <p>Die Oberfläche hat feste Bereiche. Ihre Buchstaben helfen, wenn Sie eine Stelle beschreiben oder einen Fehler melden.</p>
+      <div class="landkarte" aria-hidden="true"><div class="lk lk-a">A Kopfleiste</div><div class="lk lk-b">B Navigation</div>
+        <div class="lk lk-c"><div class="lk lk-c1">C1 Seitenkopf</div><div class="lk-c2">C2 Inhalt</div><div class="lk lk-e">E Meldung</div></div>
+        <div class="lk lk-d">D Seitenbereich</div></div>
+      <dl class="lk-liste">
+        <dt>A Kopfleiste</dt><dd>Projektname und Speicherstatus, Wahl der Version, ? Bedienung, ☀/☾ hell/dunkel, Neu, Öffnen, Speichern, Excel-Export.</dd>
+        <dt>B Navigation</dt><dd>Die Arbeitsschritte mit ihrem Stand: ✓ erledigt, orange markierte Nummer mit Text = hier fehlt noch etwas. « klappt sie auf die Nummern ein, » wieder aus.</dd>
+        <dt>C1 Seitenkopf</dt><dd>Titel des Schritts, Wahl der Alternative und – bei Kosten und Nutzen – die Barwerte. Bleibt beim Scrollen stehen.</dd>
+        <dt>C2 Inhalt</dt><dd>Die Eingaben. Jede Eingabe wird sofort übernommen; einen Speichern-Knopf für Felder gibt es nicht. Tabellenköpfe bleiben beim Scrollen stehen.</dd>
+        <dt>D Seitenbereich</dt><dd>Öffnet sich rechts für Erläuterung (i), Notiz (✎), Fortschreiben (↦) und Rechenblatt (▦). <kbd>Esc</kbd> oder ✕ schließt ihn.</dd>
+        <dt>E Meldungen</dt><dd>Kurze Bestätigungen unten. Nach dem Löschen (🗑) steht dort 8 Sekunden lang „↶ Rückgängig“.</dd>
+      </dl>
+      <h3>Tastatur</h3>
+      <dl class="lk-liste">
+        <dt><kbd>Enter</kbd> / <kbd>Umschalt</kbd>+<kbd>Enter</kbd></dt><dd>In Betragstabellen zur nächsten bzw. vorherigen Zeile derselben Spalte.</dd>
+        <dt><kbd>=</kbd></dt><dd>Beginnt eine Formel, z. B. <code>=12*850</code>.</dd>
+        <dt><kbd>Strg</kbd>+<kbd>Leertaste</kbd></dt><dd>Zeigt in einer Formel alle Richtwerte zur Auswahl.</dd>
+        <dt><kbd>Esc</kbd></dt><dd>Schließt Vorschläge, den Seitenbereich und Fenster.</dd>
+      </dl>`;
     const datenschutz = `<h2>Datenschutz</h2>
       <p>Die App läuft vollständig in Ihrem Browser. Eingaben werden an keinen Server übertragen; es gibt keine Cookies, kein Tracking und keine Inhalte von Drittanbietern.</p>
       <h3>Speicherung im Browser</h3>
@@ -2663,9 +2707,10 @@
     let dlg = $("#berichtdialog"); if (dlg) dlg.remove();
     dlg = document.createElement("dialog"); dlg.id = "berichtdialog"; dlg.className = "rechtliches";
     dlg.innerHTML = `<form class="dialog" method="dialog"><div class="segment" role="tablist">
+        <button type="button" role="tab" data-teil="bedienung" class="${teil === "bedienung" ? "aktiv" : ""}" aria-selected="${teil === "bedienung"}">Bedienung</button>
         <button type="button" role="tab" data-teil="impressum" class="${teil === "impressum" ? "aktiv" : ""}" aria-selected="${teil === "impressum"}">${impressumTitel()}</button>
         <button type="button" role="tab" data-teil="datenschutz" class="${teil === "datenschutz" ? "aktiv" : ""}" aria-selected="${teil === "datenschutz"}">Datenschutz</button></div>
-      <div class="rechtstext">${teil === "datenschutz" ? datenschutz : impressum}</div>
+      <div class="rechtstext">${teil === "datenschutz" ? datenschutz : teil === "bedienung" ? bedienung : impressum}</div>
       <div class="dialog-knoepfe"><span class="platz"></span><button class="btn primaer" value="ok">Schließen</button></div></form>`;
     document.body.appendChild(dlg);
     dlg.addEventListener("click", (ev) => {

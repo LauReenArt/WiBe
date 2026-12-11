@@ -13,7 +13,8 @@
   <div class="projekt"><span id="projekttitel"></span><button id="speicherstatus" class="speicherstatus" data-aktion="speicheroptionen">Automatisch gespeichert</button></div>
   <label class="versionwahl" title="Version (Stand) der Betrachtung – verwalten auf der Seite „Projekt“"><span>Version</span><select id="versionwahl"></select></label>
   <nav class="aktionen" aria-label="Datei">
-    <button class="btn" data-aktion="thema" title="Hell / dunkel umschalten" aria-label="Hell / dunkel umschalten">◐</button>
+    <button class="btn" data-aktion="bedienung" title="Bedienung und Bereiche der Oberfläche" aria-label="Hilfe zur Bedienung">?</button>
+    <button class="btn" data-aktion="thema" title="Hell / dunkel umschalten" aria-label="Hell / dunkel umschalten">☀</button>
     <button class="btn" data-aktion="neu">Neu</button>
     <button class="btn" data-aktion="oeffnen" title="Projekt öffnen: .wibe.json oder XML-Export des WiBe-Kalkulators">Öffnen …</button>
     <button class="btn" data-aktion="speichern" title="Projekt als .wibe.json-Datei sichern">Speichern</button>
@@ -25,7 +26,8 @@
 <div class="rahmen">
   <div class="seitenspalte"><div class="klebe">
     <nav class="navigation" aria-label="Arbeitsschritte"><ol id="schritte"></ol></nav>
-    <p class="rechtliches-links"><button class="link" data-aktion="impressum">Impressum</button> · <button class="link" data-aktion="datenschutz">Datenschutz</button></p>
+    <p class="rechtliches-links"><button class="link" data-aktion="bedienung">Bedienung</button> · <button class="link" data-aktion="impressum">Impressum</button> · <button class="link" data-aktion="datenschutz">Datenschutz</button></p>
+    <button class="schritt nav-umschalter" data-aktion="nav-zu" aria-expanded="true" title="Navigation einklappen"><span class="nr" aria-hidden="true">«</span><span class="txt"><strong>Einklappen</strong></span></button>
   </div></div>
   <main id="inhalt" tabindex="-1"></main>
 </div>
