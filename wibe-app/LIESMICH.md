@@ -53,7 +53,7 @@ und macOS gleich.
 
 Über **▦** in einer Betragszeile wird ein Betrag aus Positionen berechnet: je Jahr Anzahl × Betrag,
 getrennt nach haushaltswirksam und nicht haushaltswirksam (z. B. 2 Server zu je 4.500 €). Die Summen
-sind dann die Jahresbeträge; die Zellen sind grün gestrichelt und nur über das Rechenblatt änderbar.
+sind dann die Jahresbeträge; die Zellen sind türkis gestrichelt und nur über das Rechenblatt änderbar.
 „Rechenblatt aufheben“ lässt die Beträge als feste Werte stehen.
 
 ## Austausch mit dem WiBe-Kalkulator
@@ -102,7 +102,7 @@ Der Katalog gehört zum Projekt und wird in der `.wibe.json`-Datei mitgespeicher
 Notizen halten Gedanken, Annahmen und die Herleitung von Zahlen fest. Es gibt sie für das
 Projekt (Schritt 1), für jede Alternative (Schritt 3) und für jedes Kriterium je Alternative:
 bei den Beträgen über das Stiftsymbol ✎ in der Zeile, bei den Bewertungen über „+ Notiz /
-Begründung“. Vorhandene Notizen stehen als gelbe Zeile unter dem Kriterium. Gespeichert wird
+Begründung“. Vorhandene Notizen stehen als farbig markierte Zeile (✎) unter dem Kriterium. Gespeichert wird
 automatisch, mit `Esc` oder „Fertig“ schließt der Editor. Die Ergebnisseite listet alle Notizen
 mit Sprung zur Stelle, der Excel-Export hat dafür das Blatt „Notizen“.
 
@@ -140,15 +140,27 @@ gesperrter Alternativen als feste Werte aus.
 - Nutzwerte (WiBe Q, WiBe E bzw. je Nutzwertgruppe des Katalogs): Σ Gewicht × Punkte (0–10),
   höchstens 10 × Summe der Gewichte (bei 100 also 1000).
 
+## Hell und dunkel
+
+Standard ist das dunkle Thema. Der Knopf **◐** im Kopf schaltet auf hell um; die Wahl merkt sich
+der Browser.
+
 ## Weitergeben
 
-Den ganzen Ordner `wibe-app` kopieren (z. B. als ZIP). Erforderlich sind:
+Am einfachsten als **Einzeldatei**: Im Projektordner `python3 einzeldatei.py` ausführen. Das Skript
+fügt alle Teildateien zu `dist/WiBe_<version>.html` zusammen – eine einzige Datei, die per
+Doppelklick läuft und sich per E-Mail oder Netzlaufwerk weitergeben lässt. Sie enthält eine
+Content Security Policy, die jedes Nachladen und jede Verbindung nach außen unterbindet.
+
+Alternativ den ganzen Ordner `wibe-app` kopieren (z. B. als ZIP). Erforderlich sind:
 `index.html`, `app.js`, `xlsx.js`, `styles.css`, `katalog-wibe50.js`, `version.js`, `impressum.js`.
 
-## Impressum und Datenschutz
+## Über die App, Impressum und Datenschutz
 
-Links unten in der Seitenleiste. Wer die App anderen bereitstellt (Internet, Intranet), trägt die
-Anbieterangaben in `impressum.js` ein; leere Felder werden nicht angezeigt. Der Datenschutzhinweis
+Links unten in der Seitenleiste. Für die eigene, lokale Nutzung ist kein Impressum nötig; der Link
+heißt dann **Über die App** (Hinweise, Haftung, Lizenz). Wer die App anderen bereitstellt (Internet,
+Intranet), trägt die Anbieterangaben in seine Kopie von `impressum.js` ein – dann heißt der Link
+**Impressum** und zeigt sie an; leere Felder werden nicht angezeigt. Der Datenschutzhinweis
 beschreibt, dass alle Daten im Browser bleiben, und zeigt, ob automatisches Speichern an ist.
 
 `katalog-wibe50.js` wird mit `../werkzeuge/katalog_konvertieren.py` aus der Katalog-XML des
@@ -159,3 +171,8 @@ WiBe-Kalkulators erzeugt.
 Die Versionsnummer steht in `version.js`, wird im Kopf der App angezeigt und landet in
 `.wibe.json` und im Excel-Export. Änderungen mit Zeitstempel stehen in `../ENTWICKLUNGSLOG.md`;
 neue Einträge legt `../werkzeuge/log.py` an (Aufruf siehe dort).
+
+## Lizenz
+
+MIT – siehe `../LICENSE`. Die App enthält keine fremden Bibliotheken. Der Generelle Kriterienkatalog
+5.0 stammt aus dem WiBe-Konzept des Bundes (Expertenteam i. A. des IT-Rates).

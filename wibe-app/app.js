@@ -87,6 +87,14 @@
   const einst = (() => { try { return { autoSpeichern: true, ...JSON.parse(localStorage.getItem(EINSTELLUNGEN_SCHLUESSEL) || "{}") }; } catch (e) { return { autoSpeichern: true }; } })();
   let ungesichert = false; // Änderungen seit dem letzten Speichern als Datei bzw. Öffnen
 
+  // Thema: dunkel ist Standard, hell über html.light (Knopf ◐ im Kopf). Nur Bequemlichkeit je Browser.
+  const THEMA_SCHLUESSEL = "wibe-app-thema";
+  try { if (localStorage.getItem(THEMA_SCHLUESSEL) === "hell") document.documentElement.classList.add("light"); } catch (e) { /* ohne Speicher: dunkel */ }
+  function themaUmschalten() {
+    const hell = document.documentElement.classList.toggle("light");
+    try { localStorage.setItem(THEMA_SCHLUESSEL, hell ? "hell" : "dunkel"); } catch (e) { /* gilt nur bis zum Schließen */ }
+  }
+
   let S = laden() || neuesProjekt();
   const ui = { schritt: "projekt", alt: 0, hilfe: null, notiz: null };
 
@@ -866,7 +874,7 @@
       ${weiterZurueck()}`;
   }
 
-  const NW_FARBEN = ["var(--q)", "var(--e)", "#2f7d5b", "#b7791f", "#7b4fa3"];
+  const NW_FARBEN = ["var(--q)", "var(--e)", "var(--k-violett)", "var(--k-magenta)", "var(--k-grau)"];   // Kennfarben, keine Bewertung
   function seiteErgebnis() {
     const kz = S.alternativen.map(kennzahlen);
     const warnungen = [];
@@ -1374,6 +1382,7 @@
       case "speicheroptionen": return speicherOptionen();
       case "impressum": return impressumDialog("impressum");
       case "datenschutz": return impressumDialog("datenschutz");
+      case "thema": return themaUmschalten();
       case "speichern": return dateiSpeichern();
       case "oeffnen": return $("#dateiwahl").click();
       case "excel": return exportiereExcel();
@@ -2502,19 +2511,25 @@
   }
 
   // ---------- Impressum und Datenschutz ----------
+  // Ohne Anbieterangaben in impressum.js gibt es kein Impressum, sondern „Über die App“ (lokale Nutzung, Repository).
+  const hatAnbieter = () => { const I = window.WIBE_IMPRESSUM || {}; return !!(I.anbieter && String(I.anbieter).trim()); };
+  const impressumTitel = () => (hatAnbieter() ? "Impressum" : "Über die App");
   function impressumDialog(teil) {
     const I = window.WIBE_IMPRESSUM || {};
     const zeilen = (t) => h(t).replace(/\n/g, "<br>");
     const angaben = [["Vertreten durch", I.vertreten], ["Kontakt", I.kontakt], ["Verantwortlich für den Inhalt", I.verantwortlich]].filter(([, v]) => v && String(v).trim());
-    const impressum = `<h2>Impressum</h2>
-      ${I.anbieter && String(I.anbieter).trim() ? `<h3>Angaben gemäß § 5 DDG</h3><p>${zeilen(I.anbieter)}${I.anschrift ? "<br>" + zeilen(I.anschrift) : ""}</p>
+    const impressum = `<h2>${impressumTitel()}</h2>
+      ${hatAnbieter() ? `<h3>Angaben gemäß § 5 DDG</h3><p>${zeilen(I.anbieter)}${I.anschrift ? "<br>" + zeilen(I.anschrift) : ""}</p>
         ${angaben.map(([k, v]) => `<p><strong>${k}:</strong><br>${zeilen(v)}</p>`).join("")}${I.zusatz ? `<p>${zeilen(I.zusatz)}</p>` : ""}`
-        : `<p class="sperrhinweis"><span>Es sind noch keine Anbieterangaben hinterlegt. Wer die App anderen bereitstellt (Internet oder Intranet), trägt sie in die Datei <code>impressum.js</code> ein. Für die eigene, lokale Nutzung ist kein Impressum nötig.</span></p>`}
-      <h3>Über diese App</h3>
+        : ""}
+      ${hatAnbieter() ? "<h3>Über diese App</h3>" : ""}
       <p>WiBe-App ${h(window.WIBE_VERSION)} – ein Hilfsmittel für Wirtschaftlichkeitsbetrachtungen nach der Methode WiBe (Konzept WiBe 5.0). Sie ist kein amtliches Produkt und steht in keiner Verbindung zu den Herausgebern des WiBe-Konzepts oder des WiBe-Kalkulators.</p>
       <p>Verwendeter Kriterienkatalog: ${h(K.name)}${K.autor ? ` (${h(K.autor)})` : ""}. Personal- und Sachkostensätze der Vorlage Bund: BMF-Rundschreiben zu den Personal- und Sachkosten 2025.</p>
       <h3>Haftung</h3>
-      <p>Die Berechnungen wurden sorgfältig umgesetzt und nachgeprüft. Für Richtigkeit und Vollständigkeit der Ergebnisse wird keine Gewähr übernommen. Maßgeblich sind die geltenden Vorgaben, etwa § 7 BHO bzw. die Landeshaushaltsordnung und die zugehörigen Verwaltungsvorschriften. Prüfen Sie Ergebnisse vor ihrer Verwendung.</p>`;
+      <p>Die Berechnungen wurden sorgfältig umgesetzt und nachgeprüft. Für Richtigkeit und Vollständigkeit der Ergebnisse wird keine Gewähr übernommen. Maßgeblich sind die geltenden Vorgaben, etwa § 7 BHO bzw. die Landeshaushaltsordnung und die zugehörigen Verwaltungsvorschriften. Prüfen Sie Ergebnisse vor ihrer Verwendung.</p>
+      <h3>Lizenz</h3>
+      <p>Freie Software unter der MIT-Lizenz: Nutzung, Weitergabe und Änderung sind erlaubt, sofern der Lizenzhinweis erhalten bleibt. Die App enthält keine fremden Bibliotheken.</p>
+      ${hatAnbieter() ? "" : `<p class="hinweis klein">Für die eigene, lokale Nutzung ist kein Impressum nötig. Wer die App anderen bereitstellt (Internet oder Intranet), trägt die Anbieterangaben in <code>impressum.js</code> ein; dann erscheint hier das Impressum.</p>`}`;
     const datenschutz = `<h2>Datenschutz</h2>
       <p>Die App läuft vollständig in Ihrem Browser. Eingaben werden an keinen Server übertragen; es gibt keine Cookies, kein Tracking und keine Inhalte von Drittanbietern.</p>
       <h3>Speicherung im Browser</h3>
@@ -2526,12 +2541,12 @@
       <h3>Dateien</h3>
       <p>Dateien (.wibe.json, Excel, XML) entstehen nur, wenn Sie Speichern oder einen Export wählen, und liegen dort, wo Ihr Browser Downloads ablegt.</p>
       <h3>Bereitstellung über einen Webserver</h3>
-      <p>Wird die App über einen Webserver aufgerufen, verarbeitet dessen Betreiber beim Abruf technisch notwendige Daten wie IP-Adresse und Zeitpunkt in seinen Protokollen. Auskunft dazu gibt der Anbieter (siehe Impressum).</p>
+      <p>Wird die App über einen Webserver aufgerufen, verarbeitet dessen Betreiber beim Abruf technisch notwendige Daten wie IP-Adresse und Zeitpunkt in seinen Protokollen. Auskunft dazu gibt der Anbieter${hatAnbieter() ? " (siehe Impressum)" : ""}.</p>
       ${I.datenschutzKontakt && String(I.datenschutzKontakt).trim() ? `<h3>Ansprechpartner für Datenschutz</h3><p>${zeilen(I.datenschutzKontakt)}</p>` : ""}`;
     let dlg = $("#berichtdialog"); if (dlg) dlg.remove();
     dlg = document.createElement("dialog"); dlg.id = "berichtdialog"; dlg.className = "rechtliches";
     dlg.innerHTML = `<form class="dialog" method="dialog"><div class="segment" role="tablist">
-        <button type="button" role="tab" data-teil="impressum" class="${teil === "impressum" ? "aktiv" : ""}" aria-selected="${teil === "impressum"}">Impressum</button>
+        <button type="button" role="tab" data-teil="impressum" class="${teil === "impressum" ? "aktiv" : ""}" aria-selected="${teil === "impressum"}">${impressumTitel()}</button>
         <button type="button" role="tab" data-teil="datenschutz" class="${teil === "datenschutz" ? "aktiv" : ""}" aria-selected="${teil === "datenschutz"}">Datenschutz</button></div>
       <div class="rechtstext">${teil === "datenschutz" ? datenschutz : impressum}</div>
       <div class="dialog-knoepfe"><span class="platz"></span><button class="btn primaer" value="ok">Schließen</button></div></form>`;
@@ -2546,6 +2561,7 @@
   }
 
   // ---------- Start ----------
+  $("[data-aktion='impressum']").textContent = impressumTitel();
   $("#katalogname").textContent = K.name;
   $("#version").textContent = "v" + window.WIBE_VERSION;
   neuBerechnen();
