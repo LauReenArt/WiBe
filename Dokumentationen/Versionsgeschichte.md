@@ -93,3 +93,16 @@ leer. Ohne Anbieter heißen Link und Reiter „Über die App“ (Hinweise, Haftu
 „Impressum“ mit Angaben nach § 5 DDG. **Begründung:** Anbieter ist, wer die App anderen anbietet; fest
 eingetragene Autorendaten stünden sonst in jeder fremden Kopie. **Getestet:** Firefox headless, Dialog mit
 und ohne Anbieter.
+
+**0.14.0 Angleichung Stufe 2: Seitenkopf und Bausteine** (2026-12-11, Nutzerauftrag „weiter mit Stufe 2“):
+Neuer klebender Seitenkopf `.seitentitel` über `seitenTitel()` auf allen Seiten (Titel; auf Erfassungsseiten
+die Alternativen-Auswahl, auf monetären Seiten zusätzlich die Barwert-Summenleiste – die frühere
+`werkzeugleiste klebend` entfällt dort, nur der Katalog-Editor behält seine Leiste darunter). Beschreibungen
+bleiben in `header.seitenkopf` und scrollen mit. Tabellenköpfe (`.erfassung`, `.ergebnis`, `.jahre`) kleben
+unter dem Seitenkopf, sofern die Tabelle in die Breite passt (`layoutAnpassen()`/`layoutMessen()`,
+`.scroll.passt`, `ResizeObserver`); sonst bleibt die Tabelle waagerecht scrollbar. Kopfleiste mit fester
+Höhe `--kopf-h`; alle festen `top`-Werte durch Variablen ersetzt; `scroll-padding-top`, damit Fokus und
+Sprünge nicht unter den Leisten landen. Mono-Schrift für Knöpfe, Reiter, Feldbeschriftungen und
+Tabellenköpfe wie in der Vorlage. **Getestet:** Firefox headless, Projekt, Richtwerte, Betrieb, Qualitativ,
+Ergebnis in beiden Themen; Messung nach 1400 px Scrollen auf „Betrieb“: Kopfleiste 0, Seitenkopf 56,
+Tabellenkopf 112 px – klebt wie vorgesehen; beide Tabellen passen bei 1440 px. Keine Skript- oder CSP-Fehler.

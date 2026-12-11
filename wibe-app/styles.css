@@ -46,6 +46,8 @@ html.light {
   --eingabe-bd: color-mix(in srgb, var(--tx2) 35%, var(--bd));
   --fokus-ring: 0 0 0 3px color-mix(in srgb, var(--acc) 30%, transparent);
   --radius: 8px;
+  --kopf-h: 56px;    /* Höhe der Kopfleiste (A) */
+  --titel-h: 0px;    /* Höhe des klebenden Seitenkopfs (C1), setzt layoutMessen() in app.js */
   --schatten: 0 1px 2px var(--schatten-farbe);
   font-family: var(--sans);
   font-size: 15px;
@@ -56,6 +58,7 @@ html.light {
 body { margin: 0; }
 dialog { background: var(--sf); color: var(--tx); border: 1px solid var(--bd); }
 select, option { background: var(--bg); color: var(--tx); }
+html { scroll-padding-top: calc(var(--kopf-h) + var(--titel-h) + 44px); }   /* Fokus/Sprung nicht unter die klebenden Leisten */
 h1, h2, h3 { line-height: 1.25; margin: 0; }
 h1 { font-size: 1.6rem; font-weight: 650; }
 h2 { font-size: 1.05rem; font-weight: 650; }
@@ -69,9 +72,10 @@ button, input, textarea, select { font: inherit; color: inherit; }
 /* Kopf */
 .kopf {
   position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 24px;
-  padding: 10px 20px; background: var(--flaeche); border-bottom: 1px solid var(--linie);
+  height: var(--kopf-h); padding: 0 20px; background: var(--flaeche); border-bottom: 1px solid var(--linie);
 }
 .marke { display: flex; gap: 10px; align-items: center; min-width: 210px; }
+.marke strong { font-family: var(--mono); color: var(--acc); letter-spacing: .05em; }
 .marke small, .projekt small { display: block; color: var(--leise); font-size: .78rem; }
 .logo { width: 34px; height: 34px; border-radius: 8px; background: var(--primaer); color: var(--bg); display: grid; place-items: center; font-weight: 700; }
 .projekt { flex: 1; min-width: 0; }
@@ -80,22 +84,22 @@ button, input, textarea, select { font: inherit; color: inherit; }
 
 /* Knöpfe */
 .btn {
-  border: 1px solid var(--linie); background: var(--sf2); color: var(--tx); padding: 7px 14px; border-radius: 8px; cursor: pointer;
-  font-weight: 500; white-space: nowrap;
+  border: 1px solid var(--linie); background: var(--sf2); color: var(--tx); padding: 6px 14px; border-radius: var(--r); cursor: pointer;
+  font-family: var(--mono); font-size: .8rem; font-weight: 500; white-space: nowrap; transition: border-color .15s, color .15s, background .15s;
 }
 .btn:hover:not(:disabled) { border-color: var(--acc); color: var(--acc); }
 .btn.primaer { background: var(--primaer); border-color: var(--primaer); color: var(--bg); font-weight: 600; }
 .btn.primaer:hover:not(:disabled) { background: color-mix(in srgb, var(--acc) 80%, var(--tx)); color: var(--bg); }
-.btn.klein { padding: 4px 10px; font-size: .85rem; }
-.btn.gross { padding: 12px 22px; font-size: 1rem; }
+.btn.klein { padding: 4px 10px; font-size: .73rem; }
+.btn.gross { padding: 11px 22px; font-size: .9rem; }
 .btn.gefahr { color: var(--red); border-color: color-mix(in srgb, var(--red) 50%, transparent); }
 .btn.gefahr:hover:not(:disabled) { background: var(--red); color: var(--bg); border-color: var(--red); }
 .link { border: 0; background: none; padding: 0; color: var(--primaer); text-decoration: underline; cursor: pointer; text-align: left; }
 
 /* Rahmen */
-.rahmen { display: grid; grid-template-columns: 250px minmax(0, 1fr); min-height: calc(100vh - 57px); }
+.rahmen { display: grid; grid-template-columns: 250px minmax(0, 1fr); min-height: calc(100vh - var(--kopf-h)); }
 .seitenspalte { border-right: 1px solid var(--linie); background: var(--flaeche); padding: 18px 12px; }
-.seitenspalte .klebe { position: sticky; top: 75px; }
+.seitenspalte .klebe { position: sticky; top: calc(var(--kopf-h) + 18px); }
 .navigation ol { list-style: none; margin: 0; padding: 0; }
 .rechtliches-links { margin: 18px 10px 0; font-size: .8rem; color: var(--leise); }
 .rechtliches-links .link { color: var(--leise); }
@@ -118,8 +122,19 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .schritt .txt small { color: var(--leise); font-size: .78rem; }
 
 main { padding: 26px 32px 120px; max-width: 1500px; outline: none; }
+/* C1 Seitenkopf: klebt unter der Kopfleiste, über die volle Breite von main */
+.seitentitel {
+  position: sticky; top: var(--kopf-h); z-index: 15; display: flex; align-items: center; gap: 12px 18px; flex-wrap: wrap;
+  min-height: 56px; margin: -26px -32px 16px; padding: 10px 32px; background: var(--sf); border-bottom: 1px solid var(--bd);
+}
+.seitentitel h1 { font-size: 1.2rem; font-weight: 600; }
+.seitentitel .platz { flex: 1; }
+.seitentitel .summenleiste { margin: 0; }
+.seitentitel .alt-einzeln { font-size: .9rem; }
 .seitenkopf { margin-bottom: 18px; }
+.seitenkopf:empty { display: none; }
 .seitenkopf p { color: var(--leise); margin: 6px 0 0; max-width: 75ch; }
+.seitenkopf > p:first-child { margin-top: 0; }
 .kennwert { font-size: .8rem; font-weight: 600; background: var(--primaer-hell); color: var(--primaer); padding: 3px 8px; border-radius: 6px; vertical-align: middle; }
 .erklaerung { margin-top: 8px; max-width: 80ch; color: var(--leise); }
 .erklaerung summary { cursor: pointer; color: var(--primaer); }
@@ -137,7 +152,7 @@ kbd { border: 1px solid var(--linie); border-bottom-width: 2px; border-radius: 4
 
 /* Formular */
 .feld { display: flex; flex-direction: column; gap: 5px; margin-bottom: 14px; }
-.feld > span { font-weight: 550; font-size: .9rem; }
+.feld > span { font-family: var(--mono); font-size: .7rem; font-weight: 600; color: var(--tx2); text-transform: uppercase; letter-spacing: .05em; }
 .feld small { color: var(--leise); font-size: .8rem; }
 .feld input, .feld textarea, textarea, .alt-name {
   border: 1px solid var(--eingabe-bd); border-radius: var(--r); padding: 8px 10px; background: var(--bg); width: 100%;
@@ -160,18 +175,18 @@ input.ungueltig { border-color: var(--kosten) !important; background: var(--kost
 /* Werkzeugleiste */
 .werkzeugleiste { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 6px; }
 .tabs { display: flex; gap: 4px; flex-wrap: wrap; background: var(--sf2); padding: 4px; border-radius: 9px; }
-.tab { border: 0; background: none; color: var(--tx2); padding: 6px 14px; border-radius: 6px; cursor: pointer; font-weight: 500; }
+.tab { border: 0; background: none; color: var(--tx2); font-family: var(--mono); font-size: .8rem; padding: 5px 14px; border-radius: 6px; cursor: pointer; font-weight: 500; }
 .tab.aktiv { background: var(--bg); box-shadow: var(--schatten); color: var(--primaer); }
 .alt-einzeln { color: var(--leise); }
 .segment { display: inline-flex; border: 1px solid var(--linie); border-radius: 8px; overflow: hidden; background: var(--bg); }
-.segment button { border: 0; background: none; padding: 7px 14px; cursor: pointer; }
+.segment button { border: 0; background: none; padding: 6px 14px; cursor: pointer; font-family: var(--mono); font-size: .8rem; }
 .segment button { color: var(--tx2); }
 .segment button.aktiv { background: var(--primaer); color: var(--bg); }
 
 /* Zweispaltig mit Seitenleiste */
 .zweispaltig { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 18px; align-items: start; }
 .seitenleiste { align-self: stretch; }
-.klebrig { position: sticky; top: 75px; max-height: calc(100vh - 90px); overflow-y: auto; padding: 2px 4px 6px 2px; margin: -2px -4px 0 -2px; }
+.klebrig { position: sticky; top: calc(var(--kopf-h) + var(--titel-h) + 16px); max-height: calc(100vh - var(--kopf-h) - var(--titel-h) - 28px); overflow-y: auto; padding: 2px 4px 6px 2px; margin: -2px -4px 0 -2px; }
 .summen { margin: 0; }
 .summen div { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid var(--linie); }
 .summen dt { color: var(--leise); }
@@ -190,9 +205,17 @@ input.ungueltig { border-color: var(--kosten) !important; background: var(--kost
 .zwsumme { color: var(--leise); font-size: .9rem; }
 .zwsumme strong { color: var(--text); margin-left: 6px; font-variant-numeric: tabular-nums; }
 .scroll { overflow-x: auto; }
+.scroll.passt { overflow: visible; }   /* nur dann kann der Tabellenkopf an der Seite kleben (layoutMessen) */
+/* Tabellenköpfe wie in der Vorlage; kleben unter Kopfleiste und Seitenkopf. Linie als Schatten, weil
+   Rahmen bei border-collapse nicht mitwandern. */
+.erfassung thead th, table.ergebnis thead th, table.jahre thead th {
+  position: sticky; top: calc(var(--kopf-h) + var(--titel-h)); z-index: 5; background: var(--sf2);
+  font-family: var(--mono); font-size: .68rem; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--tx2);
+  border-bottom: 0; box-shadow: inset 0 -1px 0 var(--bd);
+}
 table { border-collapse: collapse; width: 100%; }
 .erfassung th, .erfassung td { padding: 3px 6px; border-bottom: 1px solid color-mix(in srgb, var(--bd) 60%, transparent); }
-.erfassung thead th { font-size: .8rem; color: var(--leise); font-weight: 600; text-align: right; padding: 6px; white-space: nowrap; }
+.erfassung thead th { text-align: right; padding: 7px 6px; white-space: nowrap; }
 .erfassung thead th.krsp { text-align: left; padding-left: 18px; }
 .erfassung tbody th { text-align: left; font-weight: 400; min-width: 290px; padding-left: 18px; }
 .erfassung tr.zw th { background: var(--sf2); font-weight: 600; font-size: .88rem; padding-top: 8px; padding-bottom: 6px; }
@@ -249,7 +272,7 @@ td.summe.bw { color: var(--text); font-weight: 600; padding-right: 18px; }
 .warnkarte li { margin: 4px 0; }
 .warnkarte .link { color: var(--amb); }
 table.ergebnis th, table.ergebnis td, table.jahre th, table.jahre td { padding: 9px 12px; border-bottom: 1px solid var(--linie); text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-table.ergebnis thead th, table.jahre thead th { font-size: .82rem; color: var(--leise); font-weight: 600; }
+
 table.ergebnis tbody th, table.jahre tbody th { text-align: left; font-weight: 550; }
 table.ergebnis tbody th small { display: block; font-weight: 400; color: var(--leise); font-size: .78rem; white-space: normal; }
 table.ergebnis td { font-weight: 600; font-size: 1.02rem; }
@@ -272,7 +295,7 @@ td.bester { background: var(--nutzen-hell); color: var(--nutzen); }
 
 /* Monetäre Seiten: volle Breite, mitlaufende Summenleiste */
 .werkzeugleiste.klebend {
-  position: sticky; top: 57px; z-index: 10; background: var(--grund); padding: 10px 0; margin: 0 0 4px;
+  position: sticky; top: calc(var(--kopf-h) + var(--titel-h)); z-index: 10; background: var(--grund); padding: 10px 0; margin: 0 0 4px;
   border-bottom: 1px solid var(--linie);
 }
 .summenleiste { display: flex; gap: 22px; margin: 0 0 0 auto; }
@@ -401,11 +424,13 @@ input.zahl.fehler { background: var(--warn-hell); box-shadow: inset 3px 0 0 var(
   .rechtliches-links { display: none; }
   .schritt .txt small { display: none; }
   .raster2, .raster3 { grid-template-columns: 1fr; }
-  .kopf { flex-wrap: wrap; }
+  .kopf { flex-wrap: wrap; position: static; height: auto; padding: 10px 20px; }
+  :root { --kopf-h: 0px; }
 }
 @media print {
   .kopf .aktionen, .seitenspalte, .weiter, .werkzeugleiste, .export button { display: none; }
   .rahmen { display: block; }
+  .seitentitel, .erfassung thead th { position: static; }
   .karte { box-shadow: none; break-inside: avoid; }
 }
 

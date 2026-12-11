@@ -52,6 +52,7 @@ dessen XML-Format. Einzelplatz, kein Mehrbenutzerbetrieb; Excel-Export als Ergeb
 - **Versionen** als vollständiger Stand: aktive Version liegt in `S.projekt`/`S.richtwerte`/`S.alternativen`, die übrigen in `S.versionen[].daten`. Wechsel über `versionWechseln()`; `mitStand()` rechnet in einem anderen Stand.
 - **Beträge** je Kriterium und Anteil `hw`/`nh` (haushaltswirksam / nicht): `alt.m[nr][anteil][jahr]`, Eintrag über `eintrag(alt, nr)`; Formeltexte `e.formel[an][jahr]`, Fortschreibung `e.fort[an] = {ab, p, bis}`, Risiko `e.rhw`/`e.rnh` (je Jahr `e.rj[an][jahr]`), Rechenblatt `e.rb`. Notizen `alt.n`, Status je Kriterium `alt.st` (unsichtbar mitgeführt für den Kalkulator).
 - **Sperren:** Alternative oder Version gesperrt → schreibgeschützt und eingefroren; `istGesperrt()`, `sperreAktiv()`.
+- **Seitenaufbau:** jede Seite beginnt mit `seitenTitel(titelHtml, mitte, rechts)` (klebender Kopf `.seitentitel`, Bereich C1), danach `<header class="seitenkopf">` mit Beschreibung (scrollt mit; `render()` fügt Banner hinter dieses `header` ein). `layoutAnpassen()` nach jedem `render()`: setzt `--titel-h` und markiert `.scroll` mit `passt`, wenn die Tabelle in die Breite passt (nur dann kann der Tabellenkopf kleben); `ResizeObserver` hält das aktuell.
 - Meldungen: `hinweis(text)` (Toast). Dialoge: `<dialog>` mit `.dialog`, Ids `rwdialog`, `rbdialog`, `fortdialog`, `berichtdialog`.
 
 ## Fallen
@@ -59,10 +60,14 @@ dessen XML-Format. Einzelplatz, kein Mehrbenutzerbetrieb; Excel-Export als Ergeb
 - Die DTDs des Originals liegen nur in dessen Installation, nicht im Repository.
 - `katalog-wibe50.js` ist erzeugt (`werkzeuge/katalog_konvertieren.py`, lokal); nicht von Hand ändern.
 - `einzeldatei.py` ersetzt `</script` in JS durch `<\/script`; CSS darf kein `</style` enthalten.
-- Fester Kopf: klebende Elemente rechnen mit Kopfhöhe ~57 px (`top: 57px/75px`) – bei Änderungen am Kopf mitziehen.
+- Klebende Ebenen: Kopfleiste (`--kopf-h`, fest 56 px) → Seitenkopf (`--titel-h`, gemessen) → Tabellenköpfe/Leisten (`top: calc(var(--kopf-h) + var(--titel-h))`). Keine festen Pixelwerte für `top` verwenden. Ein Tabellenkopf klebt nicht in einem waagerecht scrollenden Rahmen (`overflow-x: auto`) – daher `.scroll.passt`.
+- Tabellen haben `border-collapse: collapse`; Linien an klebenden `th` deshalb als `box-shadow`, nicht als `border`.
+- Firefox-Bildschirmfotos nach `scrollTo` zeigen klebende Elemente falsch – Positionen stattdessen per `getBoundingClientRect` messen und einblenden. Kurz nach einem Themenwechsel sind Knöpfe noch im Farbübergang (`transition`).
 
 ## Oberfläche: Angleichung an die Vorlage (Entscheidung 2026-12-11)
 Ziel ist Aussehen und Bedienung des VerfahrensHub, schrittweise über mehrere Versionen.
+
+**Bausteine (ab 0.14.0):** Knöpfe, Reiter, Umschalter, Feldbeschriftungen (`.feld > span`, wie `.flbl`) und Tabellenköpfe in `--mono`, Beschriftungen und Köpfe in Großbuchstaben; Fließtext und Überschriften in `--sans`.
 
 **Farbkonzept (gilt ab 0.13.0):** Farbe trägt Bedeutung, nie Struktur; **Farbe nie allein** (immer Zeichen oder Text dazu).
 
@@ -97,10 +102,9 @@ Ziel ist Aussehen und Bedienung des VerfahrensHub, schrittweise über mehrere Ve
 - `wibe-app/impressum.js` bleibt **im Repository leer** (Vorlage für den Bereitsteller; Anbieter ist, wer die App anderen anbietet, nicht der Autor). Ohne `anbieter` heißt der Link „Über die App“ (`hatAnbieter()`, `impressumTitel()`), mit Angaben „Impressum“. Eigene Angaben nur in die selbst bereitgestellte Kopie, nie committen.
 
 ## Aktueller Stand
-App-Version **0.13.1** (2026-12-11). Dateiformat `DATEI_VERSION = 1`. Einzeldatei mit CSP läuft fehlerfrei (Firefox).
+App-Version **0.14.0** (2026-12-11), Angleichung der Oberfläche Stufe 1–2 erledigt. Dateiformat `DATEI_VERSION = 1`. Einzeldatei mit CSP läuft fehlerfrei (Firefox).
 
 ## Offene Punkte
-- Angleichung Oberfläche, Stufe 2: Bausteine der Vorlage (Knöpfe/Labels in `--mono`, klebender Seitenkopf, Tabellenkopf klebt).
 - Stufe 3: Seitenbereich rechts (D) für Hilfe, Notizen, Fortschreiben, Rechenblatt statt Dialogen; Esc schließt.
 - Stufe 4: Löschen mit Rückgängig statt `confirm()` (Alternative, Richtwert, Katalogknoten, Attribut); ✏/🗑-Symbole mit `title`/`aria-label`.
 - Stufe 5: Navigation einklappbar (« unten), Landkarte der Bereiche in der Hilfe.

@@ -564,6 +564,10 @@
       `<button role="tab" class="tab ${i === ui.alt ? "aktiv" : ""}" aria-selected="${i === ui.alt}" data-alt="${i}">${istGesperrt(a) ? "🔒 " : ""}${h(a.name)}</button>`).join("")}</div>`;
   }
 
+  // Klebender Seitenkopf (Bereich C1 der Vorlage): Titel links, Umschalter/Summen rechts. titel ist bereits HTML (escaped).
+  const seitenTitel = (titel, mitte = "", rechts = "") =>
+    `<div class="seitentitel"><h1>${titel}</h1>${mitte}<span class="platz"></span>${rechts}</div>`;
+
   // ---------- Seiten ----------
   // ---------- Notizen ----------
   // Je Alternative und Kriterium eine Notiz (alt.n[nr]), dazu eine Notiz je Alternative (alt.notiz) und je Projekt (projekt.notiz).
@@ -621,7 +625,7 @@
       `<label class="feld"><span>${label}</span><input type="${typ}" data-projekt="${key}" value="${h(p[key] ?? "")}" ${extra} ${sperre && RECHENPARAMETER.includes(key) ? "readonly" : ""}>${hinweis ? `<small>${hinweis}</small>` : ""}</label>`;
     const zinsFehlt = p.zinssatz === null || p.zinssatz === "";
     const sperre = sperreAktiv();
-    return `<header class="seitenkopf"><h1>Projekt</h1><p>Rahmendaten der Wirtschaftlichkeitsbetrachtung. Diese Angaben erscheinen auch im Excel-Export.</p></header>
+    return `${seitenTitel("Projekt")}<header class="seitenkopf"><p>Rahmendaten der Wirtschaftlichkeitsbetrachtung. Diese Angaben erscheinen auch im Excel-Export.</p></header>
     <section class="karte"><h2>Allgemein</h2><div class="raster2">
       ${feld("name", "Name der Maßnahme")}
       ${feld("behoerde", "Behörde / Organisationseinheit")}
@@ -686,7 +690,7 @@
         ${werte("nh")}</tr>`;
     }).join("");
     const beispiel = S.richtwerte[0] ? S.richtwerte[0].name : "PK_gD";
-    return `<header class="seitenkopf"><h1>Richtwerte</h1>
+    return `${seitenTitel("Richtwerte")}<header class="seitenkopf">
       <p>Richtwerte sind benannte Beträge, zum Beispiel Personalkostensätze aus dem Rundschreiben des BMF (die <strong>Vorlage Bund PSK 2025</strong> trägt sie samt Werten ein).
       In jeder Betragszelle können Sie sie in Formeln verwenden, etwa <code>=${h(beispiel)}*0,5</code> für eine halbe Stelle.
       Jeder Richtwert hat getrennte Werte für <strong>haushaltswirksam (hw)</strong> und <strong>nicht haushaltswirksam (nhw)</strong>:
@@ -710,7 +714,7 @@
   }
 
   function seiteAlternativen() {
-    return `<header class="seitenkopf"><h1>Alternativen</h1><p>Legen Sie die Lösungsvarianten an, die verglichen werden sollen. Jede Alternative wird in den folgenden Schritten einzeln bewertet.</p></header>
+    return `${seitenTitel("Alternativen")}<header class="seitenkopf"><p>Legen Sie die Lösungsvarianten an, die verglichen werden sollen. Jede Alternative wird in den folgenden Schritten einzeln bewertet.</p></header>
     <div class="altliste">${S.alternativen.map((a, i) => {
       const kz = kennzahlen(a), gesp = istGesperrt(a);
       return `<section class="karte alt${gesp ? " gesperrt" : ""}">
@@ -795,14 +799,12 @@
           <tbody>${inhalt}</tbody></table></div></section>`;
     }).join("");
 
-    return `<header class="seitenkopf"><h1>${h(gruppe.titel)}</h1>
-      <details class="erklaerung"><summary>Worum geht es in diesem Abschnitt?</summary>${absaetze(gruppe.info)}</details></header>
-      <div class="werkzeugleiste klebend">${altTabs()}
-        <dl class="summenleiste" aria-label="Barwerte dieses Abschnitts">
+    return `${seitenTitel(h(gruppe.titel), altTabs(), `<dl class="summenleiste" aria-label="Barwerte dieses Abschnitts">
           <div><dt>Barwert hw</dt><dd data-calc="seite:hw"></dd></div>
           <div><dt>Barwert nhw</dt><dd data-calc="seite:nh"></dd></div>
           <div class="gesamt"><dt>Abschnitt gesamt</dt><dd data-calc="seite:ges"></dd></div>
-        </dl></div>
+        </dl>`)}
+      <header class="seitenkopf"><details class="erklaerung"><summary>Worum geht es in diesem Abschnitt?</summary>${absaetze(gruppe.info)}</details></header>
       ${sperrBanner(alt)}
       <p class="hinweis klein">Beträge in Euro je Jahr (nominal). Je Kriterium steht oben der <span class="anteil-tag hw">hw</span> haushaltswirksame, darunter der <span class="anteil-tag nh">nhw</span> nicht haushaltswirksame Anteil. Mit <kbd>Enter</kbd> geht es zur nächsten Zeile.
         Formeln beginnen mit <kbd>=</kbd>, z. B. <code>=12*850</code> oder <code>=40000*(1+3%)</code>${S.richtwerte.length
@@ -859,9 +861,8 @@
       const x = punkte(a, gruppe);
       return `<tr class="${i === ui.alt ? "aktiv" : ""}"><th>${h(a.name)}</th><td><div class="balken"><span style="width:${(x.wert / x.max) * 100}%"></span></div></td><td>${x.wert}</td></tr>`;
     }).join("")}</table>` : "";
-    return `<header class="seitenkopf"><h1>${h(gruppe.titel)} <span class="kennwert">${h(gruppe.kennwert)}</span></h1>
-      <details class="erklaerung"><summary>Worum geht es in diesem Abschnitt?</summary>${absaetze(gruppe.info)}</details></header>
-      <div class="werkzeugleiste">${altTabs()}</div>
+    return `${seitenTitel(`${h(gruppe.titel)} <span class="kennwert">${h(gruppe.kennwert)}</span>`, altTabs())}
+      <header class="seitenkopf"><details class="erklaerung"><summary>Worum geht es in diesem Abschnitt?</summary>${absaetze(gruppe.info)}</details></header>
       ${sperrBanner(alt)}
       <p class="hinweis klein">Bewerten Sie jedes Kriterium mit 0 bis 10 Punkten. Hervorgehobene Stufen sind im Katalog beschrieben; die Beschreibung erscheint unter der Skala. Ein zweiter Klick hebt die Bewertung auf.</p>
       <div class="zweispaltig"><div>${karten}</div>
@@ -901,7 +902,7 @@
     const kw = K.kennwerte;
     const maxKw = Math.max(1, ...kz.map((x) => Math.abs(x.kw)));
     const alt = aktAlt(), ka = kz[Math.min(ui.alt, kz.length - 1)];
-    return `<header class="seitenkopf"><h1>Ergebnis</h1><p>Die Kennwerte werden laufend aus Ihren Eingaben berechnet. Der Excel-Export enthält alle Eingaben mit nachvollziehbaren Formeln.</p></header>
+    return `${seitenTitel("Ergebnis")}<header class="seitenkopf"><p>Die Kennwerte werden laufend aus Ihren Eingaben berechnet. Der Excel-Export enthält alle Eingaben mit nachvollziehbaren Formeln.</p></header>
       ${warnungen.length ? `<section class="karte warnkarte"><h2>Noch offen</h2><ul>${warnungen.map(([s, t]) => `<li><button class="link" data-schritt="${s}">${h(t)}</button></li>`).join("")}</ul></section>` : ""}
       <section class="karte"><h2>Kennwerte im Vergleich</h2>
         <div class="scroll"><table class="ergebnis"><thead><tr><th></th>${S.alternativen.map((a) => `<th scope="col">${istGesperrt(a) ? "🔒 " : ""}${h(a.name)}</th>`).join("")}</tr></thead><tbody>
@@ -937,7 +938,7 @@
   // ---------- Rendering ----------
   function render() {
     const main = $("#inhalt");
-    if (ui.schritt === "katalog" && ui.kat) { renderNav(); main.innerHTML = seiteKatalog(); return; }
+    if (ui.schritt === "katalog" && ui.kat) { renderNav(); main.innerHTML = seiteKatalog(); layoutAnpassen(); return; }
     let s = SCHRITTE.find((x) => x.id === ui.schritt);
     if (!s) { ui.schritt = "projekt"; s = SCHRITTE[0]; }
     renderNav();
@@ -954,6 +955,28 @@
         .forEach((el) => { if (!el.closest(".sperrhinweis")) el.disabled = true; });
     }
     aktualisiereBerechnungen();
+    layoutAnpassen();
+  }
+
+  // Klebende Bereiche: Höhe des Seitenkopfs als --titel-h (darunter kleben Leisten und Tabellenköpfe).
+  // Ein Tabellenkopf kann nur kleben, wenn sein Rahmen nicht selbst waagerecht scrollt: Passt die Tabelle
+  // in die Breite, bekommt .scroll die Klasse „passt“ (overflow sichtbar), sonst bleibt sie scrollbar.
+  // Aufgerufen nach jedem render() und bei Größenänderungen.
+  const layoutBeobachter = typeof ResizeObserver === "function" ? new ResizeObserver(() => layoutMessen()) : null;
+  function layoutMessen() {
+    const t = $(".seitentitel");
+    document.documentElement.style.setProperty("--titel-h", (t ? t.offsetHeight : 0) + "px");
+    $$(".scroll").forEach((sc) => {
+      const tab = sc.querySelector("table");
+      sc.classList.toggle("passt", !!tab && tab.offsetWidth <= sc.clientWidth + 1);
+    });
+  }
+  function layoutAnpassen() {
+    layoutMessen();
+    if (!layoutBeobachter) return;
+    layoutBeobachter.disconnect();
+    layoutBeobachter.observe($("#inhalt"));
+    const t = $(".seitentitel"); if (t) layoutBeobachter.observe(t);
   }
 
   function aktualisiereBerechnungen() {
@@ -2367,7 +2390,7 @@
         if (el) { el.scrollIntoView({ block: "center" }); el.focus(); }
       }
     });
-    return `<header class="seitenkopf"><h1>Kriterienkatalog bearbeiten</h1>
+    return `${seitenTitel("Kriterienkatalog bearbeiten")}<header class="seitenkopf">
       <p>Passen Sie Gruppen, Kriterien, Gewichte und Erläuterungen an. Die Nummern vergibt die App selbst; vorhandene Eingaben wandern beim Verschieben mit.
         Änderungen gelten erst nach <strong>Übernehmen</strong> – für dieses Projekt. Über „Als XML exportieren“ steht der Katalog auch anderen Projekten und dem WiBe-Kalkulator zur Verfügung.</p></header>
       <div class="werkzeugleiste klebend kat-leiste"><div class="kat-status" data-katstatus></div>
