@@ -140,6 +140,13 @@ gesperrter Alternativen als feste Werte aus.
 - Nutzwerte (WiBe Q, WiBe E bzw. je Nutzwertgruppe des Katalogs): Σ Gewicht × Punkte (0–10),
   höchstens 10 × Summe der Gewichte (bei 100 also 1000).
 
+## Löschen und Rückgängig
+
+Alternativen, Richtwerte, Projektattribute, Positionen im Rechenblatt und Kriterien im Katalog-Editor
+werden mit 🗑 ohne Rückfrage gelöscht. Danach erscheint unten 8 Sekunden lang **↶ Rückgängig**, das den
+alten Stand an derselben Stelle wiederherstellt. Dasselbe gilt für „Rechenblatt aufheben“ und
+„Fortschreibung aufheben“. Nur das Löschen einer ganzen Version fragt vorher nach.
+
 ## Hell und dunkel
 
 Standard ist das dunkle Thema. Der Knopf **◐** im Kopf schaltet auf hell um; die Wahl merkt sich

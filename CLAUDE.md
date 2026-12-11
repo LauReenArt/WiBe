@@ -54,6 +54,7 @@ dessen XML-Format. Einzelplatz, kein Mehrbenutzerbetrieb; Excel-Export als Ergeb
 - **Sperren:** Alternative oder Version gesperrt → schreibgeschützt und eingefroren; `istGesperrt()`, `sperreAktiv()`.
 - **Seitenaufbau:** jede Seite beginnt mit `seitenTitel(titelHtml, mitte, rechts)` (klebender Kopf `.seitentitel`, Bereich C1), danach `<header class="seitenkopf">` mit Beschreibung (scrollt mit; `render()` fügt Banner hinter dieses `header` ein). `layoutAnpassen()` nach jedem `render()`: setzt `--titel-h` und markiert `.scroll` mit `passt`, wenn die Tabelle in die Breite passt (nur dann kann der Tabellenkopf kleben); `ResizeObserver` hält das aktuell.
 - **Seitenbereich (D)** `#seite` (außerhalb von `#inhalt`, übersteht `render()`): `seiteOeffnen({art, schluessel, titel, inhalt, breit, zurueckSel, beimSchliessen})` liefert den neu erzeugten `.mbody` – Listener dort anhängen, nie am `#seite` selbst. `seiteSchliessen()` (Esc, ✕, `data-seitezu`) führt `beimSchliessen` aus und setzt den Fokus zurück (`zurueckSel`, falls der Auslöser durch Neuzeichnen ersetzt wurde). `render()` schließt den Bereich bei anderem Schritt, Alternative oder Projekt (`seite.kontext`, `seite.projekt`). Arten: `hilfe` (`hilfeOeffnen`, nur monetäre Seiten – qualitative zeigen die Erläuterung in ihrer Seitenleiste), `notiz` (`notizOeffnen`), `fort`, `rb` (breit). Nach dem Übernehmen erst `neuZeichnen()`, dann `seiteSchliessen()`.
+- **Löschen:** häufige Objekte ohne Rückfrage, danach `rueckgaengigAnbieten(text, fn, gueltig)` (8 s, `#undo-toast`, Klick über `data-rueck`). `gueltig()` muss prüfen, ob der Bezug noch derselbe ist (Array-Identität `S.alternativen`/`S.richtwerte`/`S.projekt.attribute`, `ui.kat`, Seitenbereich noch offen) – sonst lehnt `rueckgaengigAusfuehren()` ab. `confirm()` nur noch für Seltenes mit großer Wirkung: Version löschen, Entsperren, Neues Projekt, Katalogänderungen verwerfen/übernehmen mit Datenverlust, Bundeswerte überschreiben. Lösch-Knöpfe: `🗑` (`btn klein gefahr`) mit `title` und `aria-label`; `✕` nur zum Schließen.
 - Meldungen: `hinweis(text)` (Toast). Echte Fenster (`<dialog>` mit `.dialog`) nur noch für Vorlage Bund (`rwdialog`), Berichte/Rückfragen, Neues Projekt, Speicheroptionen, Impressum (`berichtdialog`).
 
 ## Fallen
@@ -100,14 +101,13 @@ Ziel ist Aussehen und Bedienung des VerfahrensHub, schrittweise über mehrere Ve
 - Für eine Weitergabe: `python3 einzeldatei.py`.
 
 ## Repository
-- Nicht im Repository (`.gitignore`): `werkzeuge/`, `Kriterienkataloge/`, `Datenbankskripte/`, `Informationsmaterial/`, Installationsskript und Paket des Altprogramms, `dist/`.
+- Nicht im Repository (`.gitignore`): `werkzeuge/`, `Kriterienkataloge/`, `Datenbankskripte/`, `Informationsmaterial/`, Installationsskript und Paket des Altprogramms, `dist/`, `00-Archiv/` (lokale Sicherungen des Nutzers). Vor `git add -A` mit `git status` prüfen, ob neue Ordner dazugekommen sind.
 - `wibe-app/impressum.js` bleibt **im Repository leer** (Vorlage für den Bereitsteller; Anbieter ist, wer die App anderen anbietet, nicht der Autor). Ohne `anbieter` heißt der Link „Über die App“ (`hatAnbieter()`, `impressumTitel()`), mit Angaben „Impressum“. Eigene Angaben nur in die selbst bereitgestellte Kopie, nie committen.
 
 ## Aktueller Stand
-App-Version **0.15.0** (2026-12-11), Angleichung der Oberfläche Stufe 1–3 erledigt. Dateiformat `DATEI_VERSION = 1`. Einzeldatei mit CSP läuft fehlerfrei (Firefox).
+App-Version **0.16.0** (2026-12-11), Angleichung der Oberfläche Stufe 1–4 erledigt. Dateiformat `DATEI_VERSION = 1`. Einzeldatei mit CSP läuft fehlerfrei (Firefox).
 
 ## Offene Punkte
-- Stufe 4: Löschen mit Rückgängig statt `confirm()` (Alternative, Richtwert, Katalogknoten, Attribut); ✏/🗑-Symbole mit `title`/`aria-label`.
 - Stufe 5: Navigation einklappbar (« unten), Landkarte der Bereiche in der Hilfe.
 - Zu entscheiden: K/N weiter rot/grün (Bewertungsfarbe) oder Kennfarben.
 - Nutzer testet, ob der WiBe-Kalkulator unsere XML-Exporte (Projekt, Katalog) importiert.

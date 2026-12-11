@@ -516,7 +516,7 @@
               ${aktiv ? "" : `<button class="btn klein" data-aktion="ver-oeffnen" data-id="${v.id}">Öffnen</button>`}
               <button class="btn klein" data-aktion="ver-neu" data-id="${v.id}" title="Neue Version als Kopie dieses Stands">Neue Version daraus</button>
               <button class="btn klein" data-aktion="ver-sperre" data-id="${v.id}">${v.gesperrt ? "🔓 Entsperren" : "🔒 Sperren"}</button>
-              ${S.versionen.length > 1 ? `<button class="btn klein gefahr" data-aktion="ver-loeschen" data-id="${v.id}" ${v.gesperrt ? 'disabled title="Zuerst entsperren"' : ""}>Löschen</button>` : ""}
+              ${S.versionen.length > 1 ? `<button class="btn klein gefahr" data-aktion="ver-loeschen" data-id="${v.id}" aria-label="Version ${h(v.name)} löschen" ${v.gesperrt ? 'disabled title="Zuerst entsperren"' : 'title="Version mit allen Alternativen und Richtwerten löschen (fragt nach)"'}>🗑 Löschen</button>` : ""}
             </div></div>
           <textarea data-version="${v.id}" data-vfeld="notiz" rows="2" aria-label="Notiz zur Version" placeholder="Anlass dieser Version, was hat sich geändert?" ${v.gesperrt ? "readonly" : ""}>${h(v.notiz)}</textarea></div>`;
       }).join("")}</div>
@@ -705,7 +705,7 @@
       <div class="attrliste">${(p.attribute || []).map((a, i) => `<div class="attrzeile">
         <input data-attr="${i}" data-attrfeld="name" value="${h(a.name)}" aria-label="Name des Attributs" placeholder="Name">
         <input data-attr="${i}" data-attrfeld="wert" value="${h(a.wert)}" aria-label="Wert von ${h(a.name)}" placeholder="Wert">
-        <button class="btn klein gefahr" data-aktion="attr-loeschen" data-i="${i}" aria-label="Attribut ${h(a.name)} löschen">✕</button></div>`).join("")}</div>
+        <button class="btn klein gefahr" data-aktion="attr-loeschen" data-i="${i}" aria-label="Attribut ${h(a.name || "ohne Namen")} löschen" title="Attribut löschen">🗑</button></div>`).join("")}</div>
       <button class="btn klein" data-aktion="attr-neu">+ Attribut</button></section>
     ${katalogKarte()}
     <section class="karte"><h2>Berechnung</h2>${sperre ? `<p class="sperrhinweis"><span class="sperr-i" aria-hidden="true">🔒</span><span>Zeitraum, Bezugsjahr, Zinssatz und Abzinsung sind gesperrt, ${versionGesperrt() ? "solange diese Version gesperrt ist" : `solange Alternativen gesperrt sind (${S.alternativen.filter(istGesperrt).map((a) => h(a.name)).join(", ")})`}. Sonst würden sich gesperrte Ergebnisse verschieben.</span></p>` : ""}<div class="raster3">
@@ -751,7 +751,7 @@
         <td class="anteil"><span class="anteil-tag hw" title="haushaltswirksam">hw</span></td>
         ${werte("hw")}
         <td rowspan="2" class="verwendung" title="${h(verw.join("\n"))}">${verw.length ? `${verw.length}×` : "–"}</td>
-        <td rowspan="2"><button class="btn klein gefahr" data-aktion="rw-loeschen" data-i="${i}" aria-label="Richtwert ${h(r.name)} löschen">✕</button></td></tr>
+        <td rowspan="2"><button class="btn klein gefahr" data-aktion="rw-loeschen" data-i="${i}" aria-label="Richtwert ${h(r.name)} löschen" title="Richtwert löschen">🗑</button></td></tr>
         <tr class="rw-zweite"><td class="anteil"><span class="anteil-tag nh" title="nicht haushaltswirksam">nhw</span>
           <button class="btn klein" data-aktion="rw-kopieren" data-i="${i}" title="Die Werte von „haushaltswirksam“ hier übernehmen">= hw</button></td>
         ${werte("nh")}</tr>`;
@@ -790,7 +790,7 @@
           <div class="alt-aktionen">
             <button class="btn klein" data-aktion="alt-kopieren" data-i="${i}" title="Alternative mit allen Werten kopieren">Kopieren</button>
             <button class="btn klein ${gesp ? "gesperrt-knopf" : ""}" data-aktion="alt-sperre" data-i="${i}" title="${gesp ? "Alternative entsperren, damit sich Eingaben wieder ändern lassen" : "Alternative sperren: Eingaben werden schreibgeschützt und eingefroren"}">${gesp ? "🔓 Entsperren" : "🔒 Sperren"}</button>
-            ${S.alternativen.length > 1 ? `<button class="btn klein gefahr" data-aktion="alt-loeschen" data-i="${i}" ${gesp ? 'disabled title="Gesperrte Alternativen lassen sich nicht löschen – zuerst entsperren"' : ""}>Löschen</button>` : ""}
+            ${S.alternativen.length > 1 ? `<button class="btn klein gefahr" data-aktion="alt-loeschen" data-i="${i}" aria-label="Alternative ${h(a.name)} löschen" ${gesp ? 'disabled title="Gesperrte Alternativen lassen sich nicht löschen – zuerst entsperren"' : 'title="Alternative mit allen Eingaben löschen"'}>🗑 Löschen</button>` : ""}
           </div></div>
         <textarea data-altfeld="beschreibung" data-i="${i}" rows="2" placeholder="Kurze Beschreibung der Lösung (optional)" ${gesp ? "readonly" : ""}>${h(a.beschreibung)}</textarea>
         <textarea data-altfeld="notiz" data-i="${i}" rows="3" placeholder="Notizen zur Alternative: Annahmen, Hintergründe, offene Punkte …" aria-label="Notizen zur Alternative ${i + 1}" ${gesp ? "readonly" : ""}>${h(a.notiz)}</textarea>
@@ -1293,6 +1293,30 @@
     clearTimeout(hinweisTimer); hinweisTimer = setTimeout(() => t.classList.remove("sichtbar"), 3200);
   }
 
+  // Löschen ohne Rückfrage, dafür 8 Sekunden „↶ Rückgängig“ (Muster der Vorlage). fn stellt den alten Stand wieder her;
+  // gueltig() prüft vorher, ob das noch geht (z. B. gleiche Version, gleiches Projekt, Editor noch offen).
+  let rueck = null;
+  function rueckgaengigAnbieten(text, fn, gueltig = () => true) {
+    rueckgaengigWeg();
+    let el = $("#undo-toast");
+    if (!el) { el = document.createElement("div"); el.id = "undo-toast"; el.setAttribute("role", "status"); el.setAttribute("aria-live", "polite"); document.body.appendChild(el); }
+    el.innerHTML = `<span>${h(text)}</span><button type="button" class="btn klein" data-rueck="ja">↶ Rückgängig</button>
+      <button type="button" class="undo-x" data-rueck="weg" aria-label="Meldung schließen" title="Schließen">✕</button>`;
+    el.classList.add("sichtbar");
+    rueck = { fn, gueltig, timer: setTimeout(rueckgaengigWeg, 8000) };
+  }
+  function rueckgaengigWeg() {
+    if (rueck) clearTimeout(rueck.timer);
+    rueck = null;
+    const el = $("#undo-toast"); if (el) el.classList.remove("sichtbar");
+  }
+  function rueckgaengigAusfuehren() {
+    const r = rueck; rueckgaengigWeg();
+    if (!r) return;
+    if (!r.gueltig()) return hinweis("Rückgängig ist hier nicht mehr möglich – inzwischen wurde die Version, das Projekt oder der Editor gewechselt.");
+    r.fn(); hinweis("Wiederhergestellt.");
+  }
+
   document.addEventListener("focusin", (ev) => {
     const el = ev.target;
     if (el.dataset && el.dataset.j && !el.readOnly) {
@@ -1344,6 +1368,7 @@
     if (!b) return;
     const d = b.dataset;
     if (d.seitezu !== undefined) return seiteSchliessen();
+    if (d.rueck) return d.rueck === "ja" ? rueckgaengigAusfuehren() : rueckgaengigWeg();
     if (d.kat && ui.kat) return katAktion(d.kat, d.kid, d.typ);
     if (d.schritt) return geheZu(d.schritt);
     if (d.alt !== undefined) { ui.alt = +d.alt; return render(); }
@@ -1381,7 +1406,11 @@
         const inp = $$('input[data-attrfeld="name"]').at(-1); if (inp) inp.focus();
         return;
       }
-      case "attr-loeschen": S.projekt.attribute.splice(+d.i, 1); speichern(); return neuZeichnen();
+      case "attr-loeschen": {
+        const liste = S.projekt.attribute, i = +d.i, [weg] = liste.splice(i, 1);
+        speichern(); neuZeichnen();
+        return rueckgaengigAnbieten(`Attribut „${weg.name || "ohne Namen"}“ gelöscht`, () => { liste.splice(i, 0, weg); speichern(); neuZeichnen(); }, () => S.projekt.attribute === liste);
+      }
       case "xml-export": return exportiereOriginal();
       case "ver-neu": {
         const haken = $("#vor-sperren");
@@ -1432,8 +1461,9 @@
       case "rw-loeschen": {
         const r = S.richtwerte[+d.i], verw = richtwertVerwendung(r.name);
         if (verw.length) return hinweis(`„${r.name}“ wird in ${verw.length} Formel${verw.length === 1 ? "" : "n"} verwendet und kann nicht gelöscht werden. Die Stellen zeigt ein Tooltip in der Spalte „Verwendet“.`);
-        if (confirm(`Richtwert „${r.name}“ löschen?`)) { S.richtwerte.splice(+d.i, 1); speichern(); neuZeichnen(); }
-        return;
+        const liste = S.richtwerte, i = +d.i;
+        liste.splice(i, 1); speichern(); neuZeichnen();
+        return rueckgaengigAnbieten(`Richtwert „${r.name}“ gelöscht`, () => { liste.splice(i, 0, r); speichern(); neuZeichnen(); }, () => S.richtwerte === liste);
       }
       case "alt-neu": S.alternativen.push(neueAlternative("Alternative " + (S.alternativen.length + 1))); speichern(); return render();
       case "alt-kopieren": {
@@ -1455,8 +1485,11 @@
       }
       case "alt-loeschen":
         if (S.alternativen[+d.i].gesperrt) return hinweis("Gesperrte Alternativen lassen sich nicht löschen – bitte zuerst entsperren.");
-        if (confirm(`„${S.alternativen[+d.i].name}“ mit allen Eingaben löschen?`)) { S.alternativen.splice(+d.i, 1); ui.alt = 0; speichern(); render(); }
-        return;
+        {
+          const liste = S.alternativen, i = +d.i, [weg] = liste.splice(i, 1), altVorher = ui.alt;
+          ui.alt = 0; speichern(); render();
+          return rueckgaengigAnbieten(`„${weg.name}“ gelöscht`, () => { liste.splice(i, 0, weg); ui.alt = altVorher; speichern(); render(); }, () => S.alternativen === liste);
+        }
       case "neu": return neuesProjektDialog();
       case "kat-bearbeiten": return katalogEditorOeffnen();
       case "kat-laden": katalogAusstehend = null; return $("#katalogwahl").click();
@@ -1584,7 +1617,7 @@
     const zeichnen = () => {
       $(".rb-tabelle", dlg).innerHTML = `<table class="erfassung rb"><thead><tr><th class="krsp">Position</th><th></th>${J.map((j) => `<th scope="col">${j}</th>`).join("")}</tr></thead><tbody>
         ${rb.map((pos, p) => GROESSEN.map(([f, label], i) => `<tr class="${i === 0 ? "rb-erste" : ""}">
-          ${i === 0 ? `<td rowspan="3" class="rb-pos"><input class="rb-bez" data-rbp="${p}" data-rbf="bez" value="${h(pos.bez)}" ${nurLesen ? "readonly" : ""} aria-label="Bezeichnung der Position">${nurLesen ? "" : `<button type="button" class="btn klein gefahr" data-rbweg="${p}" title="Position löschen" aria-label="Position ${h(pos.bez)} löschen">✕</button>`}</td>` : ""}
+          ${i === 0 ? `<td rowspan="3" class="rb-pos"><input class="rb-bez" data-rbp="${p}" data-rbf="bez" value="${h(pos.bez)}" ${nurLesen ? "readonly" : ""} aria-label="Bezeichnung der Position">${nurLesen ? "" : `<button type="button" class="btn klein gefahr" data-rbweg="${p}" title="Position löschen" aria-label="Position ${h(pos.bez)} löschen">🗑</button>`}</td>` : ""}
           <th class="rb-groesse" scope="row">${label}</th>${J.map((j) => zelle(p, j, f)).join("")}</tr>`).join("")).join("")}
         </tbody><tfoot>${summenZeilen()}</tfoot></table>`;
     };
@@ -1625,13 +1658,18 @@
         const inp = $$(".rb-bez", dlg).at(-1); inp.focus(); inp.select();
         return;
       }
-      if (b.dataset.rbweg !== undefined) { rb.splice(+b.dataset.rbweg, 1); return zeichnen(); }
+      if (b.dataset.rbweg !== undefined) {
+        const i = +b.dataset.rbweg, [weg] = rb.splice(i, 1), offen = dlg;
+        zeichnen();
+        return rueckgaengigAnbieten(`Position „${weg.bez}“ gelöscht`, () => { rb.splice(i, 0, weg); zeichnen(); }, () => document.contains(offen));
+      }
       if (b.dataset.rbab !== undefined) return seiteSchliessen();
       if (b.dataset.rbaus !== undefined) {
-        if (!confirm("Rechenblatt aufheben? Die Beträge bleiben als feste Werte stehen.")) return;
-        eintrag(alt, nr).rb = null;
+        const e = eintrag(alt, nr), vorher = e.rb, liste = S.alternativen;
+        e.rb = null;
         speichern(); neuZeichnen(); seiteSchliessen();
-        hinweis("Rechenblatt aufgehoben – die Beträge bleiben als feste Werte stehen.");
+        rueckgaengigAnbieten("Rechenblatt aufgehoben – die Beträge bleiben als feste Werte stehen",
+          () => { e.rb = vorher; rechenblattAnwenden(e); speichern(); neuZeichnen(); }, () => S.alternativen === liste && !istGesperrt(alt));
       }
     });
     form.addEventListener("submit", (ev) => {
@@ -1707,7 +1745,12 @@
     dlg.addEventListener("click", (ev) => {
       const b = ev.target.closest("[data-dlg]");
       if (!b) return;
-      if (b.dataset.dlg === "entfernen") { e.fort[an] = null; speichern(); neuZeichnen(); hinweis("Fortschreibung aufgehoben – die Beträge bleiben als feste Werte stehen."); }
+      if (b.dataset.dlg === "entfernen") {
+        const vorher = e.fort[an], liste = S.alternativen;
+        e.fort[an] = null; speichern(); neuZeichnen(); seiteSchliessen();
+        return rueckgaengigAnbieten("Fortschreibung aufgehoben – die Beträge bleiben als feste Werte stehen",
+          () => { e.fort[an] = vorher; fortAnwenden(e, an); speichern(); neuZeichnen(); }, () => S.alternativen === liste && !istGesperrt(alt));
+      }
       seiteSchliessen();
     });
     vorschau();
@@ -2398,7 +2441,7 @@
     katalogNummerieren(kat);
     const pfeile = (n, liste) => {
       const i = liste.indexOf(n);
-      return `<span class="kat-pfeile"><button class="btn klein" data-kat="hoch" data-kid="${n._id}" ${i === 0 ? "disabled" : ""} aria-label="${h(n.nr)} nach oben" title="Nach oben">↑</button><button class="btn klein" data-kat="runter" data-kid="${n._id}" ${i === liste.length - 1 ? "disabled" : ""} aria-label="${h(n.nr)} nach unten" title="Nach unten">↓</button><button class="btn klein gefahr" data-kat="loeschen" data-kid="${n._id}" aria-label="${h(n.nr)} löschen" title="Löschen">✕</button></span>`;
+      return `<span class="kat-pfeile"><button class="btn klein" data-kat="hoch" data-kid="${n._id}" ${i === 0 ? "disabled" : ""} aria-label="${h(n.nr)} nach oben" title="Nach oben">↑</button><button class="btn klein" data-kat="runter" data-kid="${n._id}" ${i === liste.length - 1 ? "disabled" : ""} aria-label="${h(n.nr)} nach unten" title="Nach unten">↓</button><button class="btn klein gefahr" data-kat="loeschen" data-kid="${n._id}" aria-label="${h(n.nr)} löschen" title="Löschen">🗑</button></span>`;
     };
     const infoKnopf = (n, text) => `<button class="btn klein ${offen.has(n._id) ? "aktiv" : ""} ${n.info ? "hat" : ""}" data-kat="details" data-kid="${n._id}" aria-expanded="${offen.has(n._id)}">${text}</button>`;
     const infoFeld = (n) => `<label class="feld kat-info"><span>Erläuterung${n.art === "kriterium" ? " (erscheint bei i)" : ""}</span><textarea rows="4" data-kid="${n._id}" data-katfeld="info">${h(n.info)}</textarea></label>`;
@@ -2499,9 +2542,10 @@
         if (j < 0 || j >= t.liste.length) return;
         [t.liste[i], t.liste[j]] = [t.liste[j], t.liste[i]];
       } else if (a === "loeschen") {
-        const n = t.n.art === "gruppe" ? alleKriterien(t.n).length : 0;
-        if (!confirm(`„${t.n.nr} ${t.n.titel || "(ohne Bezeichnung)"}“${n ? ` mit ${n} Kriteri${n === 1 ? "um" : "en"}` : ""} aus dem Katalog entfernen?\nEingaben dazu entfallen beim Übernehmen.`)) return;
-        t.liste.splice(i, 1);
+        const n = t.n.art === "gruppe" ? alleKriterien(t.n).length : 0, liste = t.liste, knoten = t.n, editor = ui.kat;
+        liste.splice(i, 1);
+        rueckgaengigAnbieten(`„${knoten.nr} ${knoten.titel || "(ohne Bezeichnung)"}“${n ? ` mit ${n} Kriteri${n === 1 ? "um" : "en"}` : ""} entfernt – wirksam erst mit „Übernehmen“`,
+          () => { liste.splice(i, 0, knoten); neuZeichnen(); }, () => ui.kat === editor);
       } else if (a === "neu-kriterium") {
         const k = neuesKriterium(t.n.typ); t.n.kinder.push(k); ui.kat.fokus = k._id;
       } else if (a === "neu-gruppe") {

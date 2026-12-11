@@ -119,3 +119,14 @@ Seitenleiste. **Begründung Overlay statt Spalte:** die monetäre Tabelle brauch
 tippen (in `alt.n` gespeichert), Esc schließt, Vorschau in der Zeile, Erläuterung öffnen/zweiter Klick
 schließt, Rechenblatt öffnen, Schrittwechsel schließt – alles bestanden; Bildschirmfotos aller vier Bereiche
 in beiden Themen; keine Skript- oder CSP-Fehler.
+
+**0.16.0 Angleichung Stufe 4: Löschen mit Rückgängig** (2026-12-11, Nutzerauftrag): `rueckgaengigAnbieten()`
+nach dem Muster der Vorlage (Meldung unten mittig, 8 s, „↶ Rückgängig“, ✕). Ohne Rückfrage, mit Rückgängig:
+Projektattribut, Richtwert (verwendete bleiben gesperrt), Alternative, Katalogknoten im Editor, Position im
+Rechenblatt, „Rechenblatt aufheben“, „Fortschreibung aufheben“. Rückfrage bleibt für seltene, folgenreiche
+Schritte (Version löschen, Entsperren, Neues Projekt, Katalog verwerfen, Bundeswerte überschreiben, Übernehmen
+eines Katalogs mit Datenverlust). Lösch-Knöpfe zeigen 🗑 statt ✕, mit `title` und `aria-label`. Vorher:
+`00-Archiv/` aus dem Repository genommen (`.gitignore`), war mit 0.14.0 versehentlich committet worden.
+**Getestet:** Firefox headless, je Löschstelle löschen → prüfen → Rückgängig → prüfen (14 Prüfungen bestanden,
+u. a. Reihenfolge bleibt erhalten, Fortschreibung samt Ausgangsjahr zurück, Rückgängig nach Verwerfen des
+Editors wird abgelehnt); keine Skript- oder CSP-Fehler.
