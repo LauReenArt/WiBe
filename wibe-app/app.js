@@ -1,31 +1,48 @@
-// WiBe-App – Wirtschaftlichkeitsbetrachtung nach WiBe 5.0
-// Läuft lokal im Browser, speichert automatisch im Browser und als .wibe.json-Datei.
+// WiBe-App – Wirtschaftlichkeitsbetrachtung nach WiBe 5.0, mit eigenen Kriterienkatalogen
+// Läuft lokal im Browser; speichert (abschaltbar) automatisch im Browser und als .wibe.json-Datei.
 (function () {
   "use strict";
 
-  const K = window.WIBE_KATALOG;
+  const KATALOG_STANDARD = window.WIBE_KATALOG;
   const SPEICHER_SCHLUESSEL = "wibe-app-projekt-v1";
   const DATEI_VERSION = 1;
 
   // ---------- Katalog-Hilfen ----------
   const alleKriterien = (g) => g.kinder.flatMap((c) => (c.art === "gruppe" ? alleKriterien(c) : [c]));
-  const GRUPPE_ENTWICKLUNG = K.gruppen[0];
-  const GRUPPE_BETRIEB = K.gruppen[1];
-  const GRUPPE_Q = K.gruppen[2];
-  const GRUPPE_E = K.gruppen[3];
-  const MONETAER = [GRUPPE_ENTWICKLUNG, GRUPPE_BETRIEB].flatMap(alleKriterien);
-  const QUALITATIV = [GRUPPE_Q, GRUPPE_E];
-
-  const SCHRITTE = [
-    { id: "projekt", titel: "Projekt", untertitel: "Rahmendaten" },
-    { id: "richtwerte", titel: "Richtwerte", untertitel: "Kostensätze für Formeln" },
-    { id: "alternativen", titel: "Alternativen", untertitel: "Was wird verglichen?" },
-    { id: "g1", titel: "Entwicklung", untertitel: "Einmalige Kosten & Nutzen", gruppe: GRUPPE_ENTWICKLUNG },
-    { id: "g2", titel: "Betrieb", untertitel: "Laufende Kosten & Nutzen", gruppe: GRUPPE_BETRIEB },
-    { id: "q", titel: "Qualitativ-strategisch", untertitel: GRUPPE_Q.kennwert, gruppe: GRUPPE_Q },
-    { id: "e", titel: "Externe Effekte", untertitel: GRUPPE_E.kennwert, gruppe: GRUPPE_E },
-    { id: "ergebnis", titel: "Ergebnis", untertitel: "Kennwerte & Export" },
-  ];
+  // Der Katalog gehört zum Projekt (S.katalog): ein Name steht für den eingebauten Standardkatalog, ein Objekt für einen eigenen.
+  // Hauptgruppen mit Bewertungstyp 1 sind monetär (Kapitalwert), mit Typ 2 Nutzwertgruppen mit eigenem Kennwert (WiBe D, Q, E, I …).
+  const KURZTITEL = {
+    "Entwicklungskosten und Entwicklungsnutzen": ["Entwicklung", "Einmalige Kosten & Nutzen"],
+    "Betriebskosten und Betriebsnutzen": ["Betrieb", "Laufende Kosten & Nutzen"],
+    "Qualitativ-strategische Kriterien": ["Qualitativ-strategisch"],
+    "Qualitativ-Strategische Kriterien": ["Qualitativ-strategisch"],
+    "Externe Effekte": ["Externe Effekte"],
+    "Dringlichkeitskriterien": ["Dringlichkeit"],
+    "WiBe Invest": ["Invest"],
+  };
+  let K, MONETAER_GRUPPEN, QUALITATIV, MONETAER, SCHRITTE;
+  const katalogVon = (d) => (d && d.katalog && typeof d.katalog === "object" ? d.katalog : KATALOG_STANDARD);
+  const istStandardKatalog = () => K === KATALOG_STANDARD;
+  function katalogAnwenden(kat) {
+    K = kat;
+    MONETAER_GRUPPEN = K.gruppen.filter((g) => g.typ === 1);
+    QUALITATIV = K.gruppen.filter((g) => g.typ === 2);
+    MONETAER = MONETAER_GRUPPEN.flatMap(alleKriterien);
+    SCHRITTE = [
+      { id: "projekt", titel: "Projekt", untertitel: "Rahmendaten" },
+      { id: "richtwerte", titel: "Richtwerte", untertitel: "Kostensätze für Formeln" },
+      { id: "alternativen", titel: "Alternativen", untertitel: "Was wird verglichen?" },
+      ...K.gruppen.map((g) => {
+        const kt = g.kurz ? [g.kurz] : KURZTITEL[g.titel] || [g.titel.length > 26 ? g.titel.slice(0, 25) + "…" : g.titel];
+        return { id: "g" + g.nr, titel: kt[0], untertitel: g.typ === 1 ? kt[1] || "Kosten & Nutzen" : g.kennwert || "Nutzwert", gruppe: g };
+      }),
+      { id: "ergebnis", titel: "Ergebnis", untertitel: "Kennwerte & Export" },
+    ];
+    const el = document.getElementById("katalogname");
+    if (el) el.textContent = K.name;
+  }
+  const schrittVonNr = (nr) => "g" + String(nr).split(".")[0];
+  katalogAnwenden(KATALOG_STANDARD);
 
   // ---------- Zustand ----------
   const jetzt = new Date().getFullYear();
@@ -35,24 +52,47 @@
     return { id: neueId(), name, beschreibung: "", m: {}, p: {} };
   }
 
-  function neuesProjekt() {
+  function heute() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  }
+  // Eine Version ist ein vollständiger Stand: Alternativen, Richtwerte und Rechenparameter. Die aktive Version liegt direkt in
+  // S.projekt / S.richtwerte / S.alternativen (daten = null), alle anderen in ihrem Feld "daten".
+  function neueVersion(nummer) {
+    return { id: neueId(), name: "Version " + nummer, notiz: "", erstellt: heute(), gesperrt: false, daten: null };
+  }
+
+  // Projektattribute, die der WiBe-Kalkulator standardmäßig mitführt; die Behörde wird als eigenes Attribut übertragen.
+  const STANDARD_ATTRIBUTE = ["Finanzierung aus", "Haushaltsinformation", "Vorhabensnummer lt. IT-Rahmenkonzept"];
+  const ATTR_BEHOERDE = "Behörde / Organisationseinheit";
+
+  function neuesProjekt(kat = KATALOG_STANDARD) {
+    const v = neueVersion(1);
     return {
+      versionen: [v], aktiveVersion: v.id,
       version: DATEI_VERSION,
-      katalog: K.name,
+      katalog: kat === KATALOG_STANDARD ? kat.name : kat,
       projekt: {
         name: "Neue Wirtschaftlichkeitsbetrachtung", bezeichnung: "", behoerde: "", projektleiter: "", bearbeiter: "",
         basisjahr: jetzt, startjahr: jetzt, jahre: 5, zinssatz: null, abzinsung: true,
+        attribute: STANDARD_ATTRIBUTE.map((name) => ({ name, wert: "" })),
       },
       richtwerte: [],
       alternativen: [neueAlternative("Alternative 1")],
     };
   }
 
+  // Einstellung „automatisch im Browser speichern“ (Standard: an). Ist sie aus, bleibt kein Projektstand im Browser.
+  const EINSTELLUNGEN_SCHLUESSEL = "wibe-app-einstellungen";
+  const einst = (() => { try { return { autoSpeichern: true, ...JSON.parse(localStorage.getItem(EINSTELLUNGEN_SCHLUESSEL) || "{}") }; } catch (e) { return { autoSpeichern: true }; } })();
+  let ungesichert = false; // Änderungen seit dem letzten Speichern als Datei bzw. Öffnen
+
   let S = laden() || neuesProjekt();
-  const ui = { schritt: "projekt", alt: 0, anteil: "hw", hilfe: null, notiz: null };
+  const ui = { schritt: "projekt", alt: 0, hilfe: null, notiz: null };
 
   function laden() {
-    try { const t = localStorage.getItem(SPEICHER_SCHLUESSEL); return t ? pruefen(JSON.parse(t)) : null; } catch (e) { return null; }
+    if (!einst.autoSpeichern) return null;
+    try { const t = localStorage.getItem(SPEICHER_SCHLUESSEL); return t ? pruefen(JSON.parse(t)) : null; } catch (e) { katalogAnwenden(KATALOG_STANDARD); return null; }
   }
   function pruefen(d) {
     if (!d || !d.projekt || !Array.isArray(d.alternativen) || !d.alternativen.length) throw new Error("Keine gültige WiBe-Projektdatei.");
@@ -62,17 +102,33 @@
       if (!r.werte || (!r.werte.hw && !r.werte.nh)) { const alt = r.werte || {}; r.werte = { hw: { ...alt }, nh: { ...alt } }; }
       r.werte.hw = r.werte.hw || {}; r.werte.nh = r.werte.nh || {};
     });
+    if (!Array.isArray(d.versionen) || !d.versionen.length) { const v = neueVersion(1); d.versionen = [v]; d.aktiveVersion = v.id; }
+    if (!d.versionen.some((v) => v.id === d.aktiveVersion)) throw new Error("Die aktive Version fehlt in der Projektdatei.");
+    if (d.katalog && typeof d.katalog === "object") katalogPruefen(d.katalog);
+    else if (d.katalog && d.katalog !== KATALOG_STANDARD.name) throw new Error(`Die Datei beruht auf dem Katalog „${d.katalog}“, der hier nicht vorliegt.`);
+    else d.katalog = KATALOG_STANDARD.name;
+    katalogAnwenden(katalogVon(d));
     return d;
   }
   let speicherTimer;
+  const uhrzeit = () => new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+  function speicherStatus(text) {
+    const el = document.getElementById("speicherstatus");
+    if (!el) return;
+    const warn = !einst.autoSpeichern && ungesichert;
+    el.textContent = text || (einst.autoSpeichern ? "Automatisch gespeichert" : warn ? "Nicht gespeichert – bitte als Datei sichern" : "Automatisches Speichern aus");
+    el.classList.toggle("warn", warn);
+    el.title = (einst.autoSpeichern ? "Wird automatisch im Browser gespeichert." : "Automatisches Speichern ist aus.") + " Klicken für Speicheroptionen.";
+  }
   function speichern() {
+    ungesichert = true;
     clearTimeout(speicherTimer);
+    if (!einst.autoSpeichern) return speicherStatus();
     speicherTimer = setTimeout(() => {
       try {
         localStorage.setItem(SPEICHER_SCHLUESSEL, JSON.stringify(S));
-        const el = document.getElementById("speicherstatus");
-        el.textContent = "Gespeichert " + new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
-      } catch (e) { /* Speicher voll o. ä. */ }
+        speicherStatus("Gespeichert " + uhrzeit());
+      } catch (e) { speicherStatus("Speichern im Browser nicht möglich – bitte als Datei sichern"); }
     }, 300);
   }
 
@@ -227,7 +283,7 @@
   const fehlerSchluessel = (alt, nr, an, j) => `${alt.id}|${nr}|${an}|${j}`;
   function neuBerechnen() {
     formelFehler.clear();
-    for (const a of S.alternativen) for (const [nr, e] of Object.entries(a.m)) {
+    for (const a of S.alternativen.filter((x) => !istGesperrt(x))) for (const [nr, e] of Object.entries(a.m)) {
       if (!e.formel) continue;
       for (const an of ["hw", "nh"]) {
         for (const [j, f] of Object.entries(e.formel[an])) {
@@ -242,10 +298,39 @@
   const barwertRoh = (alt, nr, anteil) => jahre().reduce((s, j) => s + betrag(alt, nr, anteil, j) * abzinsfaktor(j), 0);
   // Vorzeichen: Kosten negativ, Nutzen positiv
   const barwert = (alt, k, anteil) => (k.kosten ? -1 : 1) * barwertRoh(alt, k.nr, anteil);
+  // Risiko je Jahr (aus dem WiBe-Kalkulator übernommen) hat Vorrang vor dem Risiko je Kriterium.
+  const hatRisikoJeJahr = (e, an) => !!(e && e.rj && e.rj[an] && Object.keys(e.rj[an]).length);
+  function risikoJahr(e, an, j) {
+    if (hatRisikoJeJahr(e, an) && e.rj[an][j] !== undefined) return +e.rj[an][j] || 0;
+    return +((e && e[an === "hw" ? "rhw" : "rnh"]) || 0);
+  }
   function barwertRisiko(alt, k, anteil) {
-    const r = ((alt.m[k.nr] && alt.m[k.nr][anteil === "hw" ? "rhw" : "rnh"]) || 0) / 100;
-    const b = barwertRoh(alt, k.nr, anteil);
-    return k.kosten ? -b * (1 + r) : b * (1 - r);
+    const e = alt.m[k.nr];
+    return jahre().reduce((s, j) => {
+      const b = betrag(alt, k.nr, anteil, j) * abzinsfaktor(j), r = risikoJahr(e, anteil, j) / 100;
+      return s + (k.kosten ? -b * (1 + r) : b * (1 - r));
+    }, 0);
+  }
+
+  // Rechenblatt: Positionen mit Anzahl × Betrag je Jahr (hw und nhw); die Summen sind die Jahresbeträge des Kriteriums.
+  const hatRechenblatt = (e) => !!(e && Array.isArray(e.rb) && e.rb.length);
+  function rechenblattSummen(rb) {
+    const s = { hw: {}, nh: {} };
+    rb.forEach((pos) => Object.entries(pos.z || {}).forEach(([j, c]) => {
+      const a = c.a === undefined || c.a === null || c.a === "" ? 1 : +c.a;
+      s.hw[j] = (s.hw[j] || 0) + a * (+c.hw || 0);
+      s.nh[j] = (s.nh[j] || 0) + a * (+c.nh || 0);
+    }));
+    return s;
+  }
+  function rechenblattAnwenden(e) {
+    if (!hatRechenblatt(e)) return;
+    const s = rechenblattSummen(e.rb);
+    for (const an of ["hw", "nh"]) {
+      e[an] = {};
+      Object.entries(s[an]).forEach(([j, v]) => { if (Math.abs(v) > 1e-9) e[an][j] = v; });
+      e.formel[an] = {}; e.fort[an] = null;
+    }
   }
   const hatWerte = (alt, nr) => !!alt.m[nr] && ["hw", "nh"].some((a) => Object.values(alt.m[nr][a]).some((v) => +v));
 
@@ -275,7 +360,7 @@
     let kum = 0;
     reihe.forEach((r) => { kum += r.bw; r.kum = kum; });
     const amortisation = reihe.find((r, i) => r.kum >= 0 && (i === 0 || reihe[i - 1].kum < 0) && reihe.slice(i).every((x) => x.kum >= 0));
-    return { kwH, kwNH, kw: kwH + kwNH, kwR, q: punkte(alt, GRUPPE_Q), e: punkte(alt, GRUPPE_E), reihe, amortisation: amortisation && amortisation.jahr };
+    return { kwH, kwNH, kw: kwH + kwNH, kwR, nw: QUALITATIV.map((g) => punkte(alt, g)), reihe, amortisation: amortisation && amortisation.jahr };
   }
 
   function gruppenSumme(alt, g, anteil) {
@@ -298,14 +383,14 @@
       if (!n) return { text: "optional" };
       return ohne ? { text: `${ohne} ohne Wert`, warn: true } : { text: n + (n === 1 ? " Richtwert" : " Richtwerte"), ok: true };
     }
-    if (s.id === "alternativen") return { text: alts.length + (alts.length === 1 ? " Alternative" : " Alternativen"), ok: alts.length > 0 };
-    if (s.id === "g1" || s.id === "g2") {
+    if (s.id === "alternativen") { const g = alts.filter(istGesperrt).length; return { text: alts.length + (alts.length === 1 ? " Alternative" : " Alternativen") + (g ? ` · ${g} gesperrt` : ""), ok: alts.length > 0 }; }
+    if (s.gruppe && s.gruppe.typ === 1) {
       const kr = alleKriterien(s.gruppe);
       const n = alts.reduce((a, alt) => a + kr.filter((k) => hatWerte(alt, k.nr)).length, 0);
       const m = alts.reduce((a, alt) => a + kr.filter((k) => notizVon(alt, k.nr).trim()).length, 0);
       return { text: n ? n + " Positionen erfasst" + (m ? ` · ${m} Notiz${m === 1 ? "" : "en"}` : "") : "noch leer", ok: n > 0 };
     }
-    if (s.id === "q" || s.id === "e") {
+    if (s.gruppe && s.gruppe.typ === 2) {
       const b = alts.reduce((a, alt) => a + punkte(alt, s.gruppe).bewertet, 0);
       const g = alts.length * alleKriterien(s.gruppe).length;
       return { text: `${b} von ${g} bewertet`, ok: b === g, warn: b > 0 && b < g };
@@ -320,11 +405,16 @@
         <span class="nr ${st.ok ? "ok" : ""} ${st.warn ? "warn" : ""}">${st.ok && s.id !== "ergebnis" ? "✓" : i + 1}</span>
         <span class="txt"><strong>${h(s.titel)}</strong><small>${h(st.text || s.untertitel)}</small></span></button></li>`;
     }).join("");
+    $("#versionwahl").innerHTML = S.versionen.map((v) => `<option value="${v.id}" ${v.id === S.aktiveVersion ? "selected" : ""}>${v.gesperrt ? "🔒 " : ""}${h(v.name)}</option>`).join("");
     $("#projekttitel").textContent = S.projekt.name || "Unbenanntes Projekt";
     document.title = (S.projekt.name || "WiBe") + " – WiBe";
   }
 
   function geheZu(id) {
+    if (ui.schritt === "katalog" && id !== "katalog" && ui.kat) {
+      if (ui.kat.geaendert && !confirm("Die Änderungen am Katalog sind noch nicht übernommen. Verwerfen?")) return;
+      ui.kat = null;
+    }
     ui.schritt = id; ui.hilfe = null; ui.notiz = null;
     render();
     window.scrollTo(0, 0);
@@ -338,29 +428,152 @@
       ${w ? `<button class="btn primaer" data-schritt="${w.id}">Weiter: ${h(w.titel)} →</button>` : ""}</div>`;
   }
 
+  // ---------- Sperren ----------
+  // Eine gesperrte Alternative ist schreibgeschützt und eingefroren: Richtwert-Änderungen rechnen sie nicht neu,
+  // und die Rechenparameter des Projekts (Zeitraum, Bezugsjahr, Zinssatz, Abzinsung) bleiben fest.
+  const istGesperrt = (a) => versionGesperrt() || !!(a && a.gesperrt);
+  const sperreAktiv = () => versionGesperrt() || S.alternativen.some((a) => a.gesperrt);
+  const RECHENPARAMETER = ["startjahr", "jahre", "basisjahr", "zinssatz", "abzinsung"];
+  function versionBanner() {
+    if (!versionGesperrt()) return "";
+    const v = aktVersion();
+    return `<div class="sperrhinweis" role="status"><span class="sperr-i" aria-hidden="true">🔒</span>
+      <div><strong>${h(v.name)}</strong> ist gesperrt – dieser Stand ist komplett schreibgeschützt.</div>
+      <div class="sperr-aktionen"><button class="btn klein" data-aktion="ver-neu" data-id="${v.id}" title="Neue Version als Kopie dieses Stands anlegen">Neue Version daraus</button>
+        <button class="btn klein" data-aktion="ver-sperre" data-id="${v.id}">Version entsperren …</button></div></div>`;
+  }
+  function sperrBanner(alt) {
+    if (versionGesperrt()) return versionBanner();
+    if (!istGesperrt(alt)) return "";
+    const i = S.alternativen.indexOf(alt);
+    return `<div class="sperrhinweis" role="status"><span class="sperr-i" aria-hidden="true">🔒</span>
+      <div><strong>${h(alt.name)}</strong> ist gesperrt – Eingaben sind schreibgeschützt, die Werte bleiben auch bei geänderten Richtwerten unverändert.</div>
+      <div class="sperr-aktionen"><button class="btn klein" data-aktion="alt-kopieren" data-i="${i}" title="Legt eine ungesperrte Kopie mit allen Werten an">Als bearbeitbare Kopie</button>
+        <button class="btn klein" data-aktion="alt-sperre" data-i="${i}">Entsperren …</button></div></div>`;
+  }
+
+  // ---------- Versionen ----------
+  const aktVersion = () => S.versionen.find((v) => v.id === S.aktiveVersion);
+  const versionGesperrt = () => !!aktVersion().gesperrt;
+  const klon = (x) => JSON.parse(JSON.stringify(x));
+  const datum = (iso) => (iso ? iso.split("-").reverse().join(".") : "");
+  const standAktiv = () => ({ rechnen: Object.fromEntries(RECHENPARAMETER.map((k) => [k, S.projekt[k]])), richtwerte: S.richtwerte, alternativen: S.alternativen });
+  function standLaden(d) { Object.assign(S.projekt, d.rechnen); S.richtwerte = d.richtwerte; S.alternativen = d.alternativen; }
+  // Führt fn mit den Daten einer anderen Version aus (für Vergleiche) und stellt danach den aktiven Stand wieder her.
+  function mitStand(v, fn) {
+    if (v.id === S.aktiveVersion) return fn();
+    const vorher = standAktiv();
+    standLaden(v.daten);
+    try { return fn(); } finally { standLaden(vorher); }
+  }
+  function versionWechseln(id) {
+    const ziel = S.versionen.find((v) => v.id === id);
+    if (!ziel || id === S.aktiveVersion) return;
+    const weg = aktVersion();
+    weg.aktAlt = aktAlt() && aktAlt().id;
+    weg.daten = klon(standAktiv());
+    standLaden(ziel.daten);
+    ziel.daten = null; S.aktiveVersion = id;
+    ui.alt = Math.max(0, S.alternativen.findIndex((a) => a.id === ziel.aktAlt)); ui.hilfe = null; ui.notiz = null;
+    neuBerechnen(); speichern(); neuZeichnen();
+  }
+  // Neue Version als Kopie des aktiven Stands; der bisherige Stand kann dabei gesperrt werden.
+  function versionAnlegen(bisherigenSperren) {
+    const bisher = aktVersion(), kopie = klon(standAktiv());
+    bisher.daten = klon(standAktiv());
+    if (bisherigenSperren) bisher.gesperrt = true;
+    let n = S.versionen.length + 1;
+    while (S.versionen.some((v) => v.name === "Version " + n)) n++;
+    const neu = neueVersion(n);
+    bisher.aktAlt = neu.aktAlt = aktAlt() && aktAlt().id;
+    kopie.alternativen.forEach((a) => { a.gesperrt = false; });
+    standLaden(kopie);
+    S.versionen.push(neu); S.aktiveVersion = neu.id;
+    ui.hilfe = null; ui.notiz = null;
+    neuBerechnen(); speichern(); neuZeichnen();
+    hinweis(`„${neu.name}“ angelegt${bisherigenSperren ? `, „${bisher.name}“ gesperrt` : ""}. Sie arbeiten jetzt in „${neu.name}“.`);
+  }
+
+  function versionenKarte() {
+    return `<section class="karte"><h2>Versionen</h2>
+      <p class="untertitel">Jede Version ist ein vollständiger Stand mit Alternativen, Richtwerten, Zeitraum und Zinssatz – zum Fortschreiben der Betrachtung. Änderungen wirken nur auf die geöffnete Version.</p>
+      <div class="versionsliste">${S.versionen.map((v) => {
+        const aktiv = v.id === S.aktiveVersion;
+        return `<div class="vzeile ${aktiv ? "aktiv" : ""}">
+          <div class="vkopf">
+            <input class="vname" data-version="${v.id}" data-vfeld="name" value="${h(v.name)}" aria-label="Name der Version" ${v.gesperrt ? "readonly" : ""}>
+            <span class="vinfo">angelegt ${datum(v.erstellt)}</span>
+            ${aktiv ? `<span class="vmarke aktiv">geöffnet</span>` : ""}${v.gesperrt ? `<span class="vmarke">🔒 gesperrt</span>` : ""}
+            <div class="vaktionen">
+              ${aktiv ? "" : `<button class="btn klein" data-aktion="ver-oeffnen" data-id="${v.id}">Öffnen</button>`}
+              <button class="btn klein" data-aktion="ver-neu" data-id="${v.id}" title="Neue Version als Kopie dieses Stands">Neue Version daraus</button>
+              <button class="btn klein" data-aktion="ver-sperre" data-id="${v.id}">${v.gesperrt ? "🔓 Entsperren" : "🔒 Sperren"}</button>
+              ${S.versionen.length > 1 ? `<button class="btn klein gefahr" data-aktion="ver-loeschen" data-id="${v.id}" ${v.gesperrt ? 'disabled title="Zuerst entsperren"' : ""}>Löschen</button>` : ""}
+            </div></div>
+          <textarea data-version="${v.id}" data-vfeld="notiz" rows="2" aria-label="Notiz zur Version" placeholder="Anlass dieser Version, was hat sich geändert?" ${v.gesperrt ? "readonly" : ""}>${h(v.notiz)}</textarea></div>`;
+      }).join("")}</div>
+      <label class="vsperren"><input type="checkbox" id="vor-sperren" checked> Beim Anlegen einer neuen Version den Ausgangsstand sperren</label></section>`;
+  }
+
+  // Kennwerte je Alternative über alle Versionen (Zuordnung über die interne Kennung, auch nach Umbenennen)
+  function versionsDaten() {
+    const spalten = S.versionen.map((v) => mitStand(v, () => ({
+      v, zins: zins() * 100, jahre: jahre(),
+      alts: new Map(S.alternativen.map((a) => [a.id, { name: a.name, k: kennzahlen(a) }])),
+    })));
+    const alternativen = new Map();
+    spalten.forEach((sp) => sp.alts.forEach((x, id) => alternativen.set(id, x.name)));
+    return { spalten, alternativen };
+  }
+  const vergleichsZeilen = () => [
+    [() => `Kapitalwert (${K.kennwerte.Kapitalwertname})`, (k) => k.kw, true],
+    [() => `Risikoangepasst (${K.kennwerte.Risikowertname})`, (k) => k.kwR, true],
+    ...QUALITATIV.map((g, i) => [() => g.kennwert, (k) => k.nw[i].wert, false]),
+  ];
+  function versionsVergleich() {
+    if (S.versionen.length < 2) return "";
+    const { spalten, alternativen } = versionsDaten();
+    const zahl = (v, geld) => (geld ? eur(v) : zahlZeigen(v));
+    const tabellen = [...alternativen].map(([id, name]) => `<h3 class="vh">${h(name)}</h3>
+      <div class="scroll"><table class="ergebnis"><thead><tr><th></th>${spalten.map((s) => `<th scope="col">${s.v.gesperrt ? "🔒 " : ""}${h(s.v.name)}</th>`).join("")}</tr></thead><tbody>
+      ${vergleichsZeilen().map(([label, f, geld]) => {
+        let vorher = null;
+        return `<tr><th scope="row">${h(label())}</th>${spalten.map((s) => {
+          const x = s.alts.get(id);
+          if (!x) return `<td>–</td>`;
+          const w = f(x.k), d = vorher === null ? 0 : w - vorher;
+          vorher = w;
+          return `<td class="${w < 0 ? "neg" : ""}">${zahl(w, geld)}${Math.round(d) ? `<small class="delta ${d < 0 ? "ab" : "auf"}">${d > 0 ? "▲ +" : "▼ "}${zahl(d, geld)}</small>` : ""}</td>`;
+        }).join("")}</tr>`;
+      }).join("")}</tbody></table></div>`).join("");
+    return `<section class="karte"><h2>Versionsvergleich</h2>
+      <p class="untertitel">Die kleinen Zahlen zeigen die Veränderung zur Version links daneben. ${spalten.map((s) => `${h(s.v.name)}: ${s.jahre[0]}–${s.jahre.at(-1)}, Zinssatz ${zahlZeigen(s.zins)} %`).join(" · ")}</p>${tabellen}</section>`;
+  }
+
   function altTabs() {
-    if (S.alternativen.length < 2) return `<div class="alt-einzeln">Alternative: <strong>${h(aktAlt().name)}</strong></div>`;
+    if (S.alternativen.length < 2) return `<div class="alt-einzeln">Alternative: <strong>${istGesperrt(aktAlt()) ? "🔒 " : ""}${h(aktAlt().name)}</strong></div>`;
     return `<div class="tabs" role="tablist" aria-label="Alternative wählen">${S.alternativen.map((a, i) =>
-      `<button role="tab" class="tab ${i === ui.alt ? "aktiv" : ""}" aria-selected="${i === ui.alt}" data-alt="${i}">${h(a.name)}</button>`).join("")}</div>`;
+      `<button role="tab" class="tab ${i === ui.alt ? "aktiv" : ""}" aria-selected="${i === ui.alt}" data-alt="${i}">${istGesperrt(a) ? "🔒 " : ""}${h(a.name)}</button>`).join("")}</div>`;
   }
 
   // ---------- Seiten ----------
   // ---------- Notizen ----------
   // Je Alternative und Kriterium eine Notiz (alt.n[nr]), dazu eine Notiz je Alternative (alt.notiz) und je Projekt (projekt.notiz).
   const notizVon = (alt, nr) => (alt.n && alt.n[nr]) || "";
-  const SCHRITT_VON_NR = { 1: "g1", 2: "g2", 3: "q", 4: "e" };
   function notizBereich(c, alt, sp) {
     // Notizbereich eines Kriteriums: Editor (geöffnet), Vorschau (Notiz vorhanden) oder nichts. sp: Spaltenzahl in Tabellen, sonst null.
-    const text = notizVon(alt, c.nr), offen = ui.notiz === c.nr;
+    const gesp = istGesperrt(alt), text = notizVon(alt, c.nr), offen = ui.notiz === c.nr && !gesp;
     let inhalt = "";
     if (offen) {
       inhalt = `<label class="notizfeld"><span>Notiz zu ${h(c.nr)} ${h(c.titel)} · ${h(alt.name)}</span>
         <textarea data-notiz="${h(c.nr)}" rows="4" placeholder="Eigene Gedanken, Annahmen, Herleitung der Zahl, offene Fragen …">${h(text)}</textarea></label>
         <div class="notiz-aktionen"><span class="hinweis klein">Wird automatisch gespeichert und im Excel-Export auf dem Blatt „Notizen“ ausgegeben.</span>
         <button class="btn klein" data-notizedit="${h(c.nr)}">Fertig</button></div>`;
+    } else if (text && gesp) {
+      inhalt = `<div class="notizanzeige statisch" title="Gesperrt"><span class="notiz-i" aria-hidden="true">✎</span><span class="notiz-text">${h(text)}</span></div>`;
     } else if (text) {
       inhalt = `<button class="notizanzeige" data-notizedit="${h(c.nr)}" title="Notiz bearbeiten"><span class="notiz-i" aria-hidden="true">✎</span><span class="notiz-text">${h(text)}</span></button>`;
-    } else if (!sp) {
+    } else if (!sp && !gesp) {
       inhalt = `<button class="link notiz-neu" data-notizedit="${h(c.nr)}">+ Notiz / Begründung</button>`;
     } else return "";
     return sp ? `<tr class="notiz${offen ? " offen" : ""}"><td colspan="${sp}">${inhalt}</td></tr>` : `<div class="notiz${offen ? " offen" : ""}">${inhalt}</div>`;
@@ -369,6 +582,8 @@
   function notizenUebersicht() {
     const posten = [];
     if (S.projekt.notiz && S.projekt.notiz.trim()) posten.push({ art: "Projekt", titel: S.projekt.name || "Projekt", text: S.projekt.notiz, gehe: "projekt" });
+    const ver = aktVersion();
+    if (ver.notiz && ver.notiz.trim()) posten.push({ art: "Version", titel: ver.name, text: ver.notiz, gehe: "projekt" });
     S.alternativen.forEach((a, i) => { if (a.notiz && a.notiz.trim()) posten.push({ art: "Alternative", titel: a.name, text: a.notiz, gehe: "alternativen" }); });
     let erfasst = 0, mitNotiz = 0;
     const nrKey = (nr) => nr.split(".").map((x) => String(x).padStart(3, "0")).join(".");
@@ -395,8 +610,9 @@
   function seiteProjekt() {
     const p = S.projekt;
     const feld = (key, label, hinweis = "", typ = "text", extra = "") =>
-      `<label class="feld"><span>${label}</span><input type="${typ}" data-projekt="${key}" value="${h(p[key] ?? "")}" ${extra}>${hinweis ? `<small>${hinweis}</small>` : ""}</label>`;
+      `<label class="feld"><span>${label}</span><input type="${typ}" data-projekt="${key}" value="${h(p[key] ?? "")}" ${extra} ${sperre && RECHENPARAMETER.includes(key) ? "readonly" : ""}>${hinweis ? `<small>${hinweis}</small>` : ""}</label>`;
     const zinsFehlt = p.zinssatz === null || p.zinssatz === "";
+    const sperre = sperreAktiv();
     return `<header class="seitenkopf"><h1>Projekt</h1><p>Rahmendaten der Wirtschaftlichkeitsbetrachtung. Diese Angaben erscheinen auch im Excel-Export.</p></header>
     <section class="karte"><h2>Allgemein</h2><div class="raster2">
       ${feld("name", "Name der Maßnahme")}
@@ -405,17 +621,26 @@
       ${feld("bearbeiter", "Bearbeitung")}
     </div>
     <label class="feld"><span>Kurzbeschreibung</span><textarea data-projekt="bezeichnung" rows="3">${h(p.bezeichnung)}</textarea></label></section>
-    <section class="karte"><h2>Berechnung</h2><div class="raster3">
+    <section class="karte"><h2>Projektattribute</h2>
+      <p class="untertitel">Zusätzliche Angaben wie im WiBe-Kalkulator, etwa Haushaltsinformation oder Vorhabensnummer. Sie gelten für alle Versionen, erscheinen im Excel-Export und werden beim Austausch mit dem WiBe-Kalkulator übertragen.</p>
+      <div class="attrliste">${(p.attribute || []).map((a, i) => `<div class="attrzeile">
+        <input data-attr="${i}" data-attrfeld="name" value="${h(a.name)}" aria-label="Name des Attributs" placeholder="Name">
+        <input data-attr="${i}" data-attrfeld="wert" value="${h(a.wert)}" aria-label="Wert von ${h(a.name)}" placeholder="Wert">
+        <button class="btn klein gefahr" data-aktion="attr-loeschen" data-i="${i}" aria-label="Attribut ${h(a.name)} löschen">✕</button></div>`).join("")}</div>
+      <button class="btn klein" data-aktion="attr-neu">+ Attribut</button></section>
+    ${katalogKarte()}
+    <section class="karte"><h2>Berechnung</h2>${sperre ? `<p class="sperrhinweis"><span class="sperr-i" aria-hidden="true">🔒</span><span>Zeitraum, Bezugsjahr, Zinssatz und Abzinsung sind gesperrt, ${versionGesperrt() ? "solange diese Version gesperrt ist" : `solange Alternativen gesperrt sind (${S.alternativen.filter(istGesperrt).map((a) => h(a.name)).join(", ")})`}. Sonst würden sich gesperrte Ergebnisse verschieben.</span></p>` : ""}<div class="raster3">
       ${feld("startjahr", "Erstes Jahr des Betrachtungszeitraums", "", "number", 'min="1990" max="2100"')}
       ${feld("jahre", "Betrachtungszeitraum (Jahre)", "Entwicklung + Nutzungsdauer", "number", 'min="1" max="20"')}
       ${feld("basisjahr", "Bezugsjahr der Abzinsung", "Barwerte beziehen sich auf dieses Jahr", "number", 'min="1990" max="2100"')}
     </div><div class="raster3">
       <label class="feld ${zinsFehlt ? "fehlt" : ""}"><span>Kalkulationszinssatz (%)</span>
-        <input type="text" inputmode="decimal" data-projekt="zinssatz" data-zahl value="${h(zahlZeigen(p.zinssatz))}" placeholder="z. B. 2,5">
+        <input type="text" inputmode="decimal" data-projekt="zinssatz" data-zahl ${sperre ? "readonly" : ""} value="${h(zahlZeigen(p.zinssatz))}" placeholder="z. B. 2,5">
         <small>Aktuellen Satz dem Rundschreiben des BMF zu Personal- und Sachkostensätzen entnehmen.</small></label>
-      <label class="feld schalter"><input type="checkbox" data-projekt="abzinsung" ${p.abzinsung ? "checked" : ""}><span>Beträge abzinsen (Kapitalwertmethode)</span></label>
+      <label class="feld schalter"><input type="checkbox" data-projekt="abzinsung" ${p.abzinsung ? "checked" : ""} ${sperre ? "disabled" : ""}><span>Beträge abzinsen (Kapitalwertmethode)</span></label>
     </div>
     <p class="hinweis">Betrachtet werden die Jahre <strong>${jahre()[0]}–${jahre().at(-1)}</strong>.</p></section>
+    ${versionenKarte()}
     <section class="karte"><h2>Notizen zum Projekt</h2>
       <label class="feld"><span>Hintergrund, Annahmen, offene Fragen</span><textarea data-projekt="notiz" rows="5" placeholder="Worum geht es, welche Annahmen liegen allen Alternativen zugrunde, was ist noch zu klären?">${h(p.notiz)}</textarea>
         <small>Die Notiz erscheint auf dem Excel-Blatt „Notizen“ und in der Übersicht.</small></label></section>
@@ -458,7 +683,7 @@
       In jeder Betragszelle können Sie sie in Formeln verwenden, etwa <code>=${h(beispiel)}*0,5</code> für eine halbe Stelle.
       Jeder Richtwert hat getrennte Werte für <strong>haushaltswirksam (hw)</strong> und <strong>nicht haushaltswirksam (nhw)</strong>:
       In einer Formel gilt automatisch der Satz des Anteils, in dessen Zelle sie steht.
-      Ändert sich ein Satz, rechnen alle Formeln automatisch neu.</p></header>
+      Ändert sich ein Satz, rechnen alle Formeln automatisch neu.</p>${sperreAktiv() ? `<p class="hinweis klein">🔒 Gesperrte Alternativen (${S.alternativen.filter(istGesperrt).map((a) => h(a.name)).join(", ")}) behalten ihre gespeicherten Werte, auch wenn Sie Richtwerte ändern.</p>` : ""}</header>
       <section class="karte tabelle-karte">
         <div class="karte-kopf"><h2>Richtwerte dieses Projekts</h2>
           <div class="knopfgruppe"><button class="btn" data-aktion="rw-bund" title="Personal- und Sachkostensätze der Bundesverwaltung (BMF) mit Werten einfügen">Vorlage Bund PSK 2025 …</button>
@@ -479,18 +704,19 @@
   function seiteAlternativen() {
     return `<header class="seitenkopf"><h1>Alternativen</h1><p>Legen Sie die Lösungsvarianten an, die verglichen werden sollen. Jede Alternative wird in den folgenden Schritten einzeln bewertet.</p></header>
     <div class="altliste">${S.alternativen.map((a, i) => {
-      const kz = kennzahlen(a);
-      return `<section class="karte alt">
+      const kz = kennzahlen(a), gesp = istGesperrt(a);
+      return `<section class="karte alt${gesp ? " gesperrt" : ""}">
         <div class="alt-kopf"><span class="altnr">${i + 1}</span>
-          <input class="alt-name" data-altfeld="name" data-i="${i}" value="${h(a.name)}" aria-label="Name der Alternative ${i + 1}">
+          <input class="alt-name" data-altfeld="name" data-i="${i}" value="${h(a.name)}" aria-label="Name der Alternative ${i + 1}" ${gesp ? "readonly" : ""}>
           <div class="alt-aktionen">
             <button class="btn klein" data-aktion="alt-kopieren" data-i="${i}" title="Alternative mit allen Werten kopieren">Kopieren</button>
-            ${S.alternativen.length > 1 ? `<button class="btn klein gefahr" data-aktion="alt-loeschen" data-i="${i}">Löschen</button>` : ""}
+            <button class="btn klein ${gesp ? "gesperrt-knopf" : ""}" data-aktion="alt-sperre" data-i="${i}" title="${gesp ? "Alternative entsperren, damit sich Eingaben wieder ändern lassen" : "Alternative sperren: Eingaben werden schreibgeschützt und eingefroren"}">${gesp ? "🔓 Entsperren" : "🔒 Sperren"}</button>
+            ${S.alternativen.length > 1 ? `<button class="btn klein gefahr" data-aktion="alt-loeschen" data-i="${i}" ${gesp ? 'disabled title="Gesperrte Alternativen lassen sich nicht löschen – zuerst entsperren"' : ""}>Löschen</button>` : ""}
           </div></div>
-        <textarea data-altfeld="beschreibung" data-i="${i}" rows="2" placeholder="Kurze Beschreibung der Lösung (optional)">${h(a.beschreibung)}</textarea>
-        <textarea data-altfeld="notiz" data-i="${i}" rows="3" placeholder="Notizen zur Alternative: Annahmen, Hintergründe, offene Punkte …" aria-label="Notizen zur Alternative ${i + 1}">${h(a.notiz)}</textarea>
+        <textarea data-altfeld="beschreibung" data-i="${i}" rows="2" placeholder="Kurze Beschreibung der Lösung (optional)" ${gesp ? "readonly" : ""}>${h(a.beschreibung)}</textarea>
+        <textarea data-altfeld="notiz" data-i="${i}" rows="3" placeholder="Notizen zur Alternative: Annahmen, Hintergründe, offene Punkte …" aria-label="Notizen zur Alternative ${i + 1}" ${gesp ? "readonly" : ""}>${h(a.notiz)}</textarea>
         <dl class="mini"><div><dt>Kapitalwert</dt><dd class="${kz.kw < 0 ? "neg" : ""}">${eur(kz.kw)}</dd></div>
-          <div><dt>${h(GRUPPE_Q.kennwert)}</dt><dd>${kz.q.wert}</dd></div><div><dt>${h(GRUPPE_E.kennwert)}</dt><dd>${kz.e.wert}</dd></div></dl>
+          ${QUALITATIV.map((g, gi) => `<div><dt>${h(g.kennwert)}</dt><dd>${kz.nw[gi].wert}</dd></div>`).join("")}</dl>
       </section>`;
     }).join("")}</div>
     <button class="btn" data-aktion="alt-neu">+ Alternative hinzufügen</button>
@@ -498,38 +724,52 @@
   }
 
   function seiteMonetaer(gruppe) {
-    const alt = aktAlt(), J = jahre(), anteil = ui.anteil;
-    const sp = J.length + 5;
-    const zelle = (c, e, j) => {
-      const abg = istAbgeleitet(e, anteil, j);
+    const alt = aktAlt(), J = jahre(), gesp = istGesperrt(alt);
+    const sp = J.length + 7;
+    const zelle = (c, e, j, anteil) => {
+      const rb = hatRechenblatt(e), abg = !rb && istAbgeleitet(e, anteil, j);
       const fx = e && e.formel && e.formel[anteil][j];
       const f = fortRegel(e, anteil);
       const fehler = fx && formelFehler.get(fehlerSchluessel(alt, c.nr, anteil, j));
-      const titel = abg ? `Fortgeschrieben aus ${f.ab} mit ${zahlZeigen(f.p)} % pro Jahr – ändern über ↦`
+      const titel = rb ? "Aus dem Rechenblatt – bearbeiten über ▦" : abg ? `Fortgeschrieben aus ${f.ab} mit ${zahlZeigen(f.p)} % pro Jahr – ändern über ↦`
         : fehler ? `Formel: ${fx}\nFehler: ${fehler} – es gilt der letzte gültige Wert.` : fx ? `Formel: ${fx}` : "";
-      return `<td><input class="zahl ${fx ? "formel" : ""} ${fehler ? "fehler" : ""} ${abg ? "abgeleitet" : ""}" data-nr="${c.nr}" data-j="${j}" ${abg ? "readonly" : ""}
-        value="${h(zahlZeigen(e && e[anteil][j]))}" title="${h(titel)}" aria-label="${h(c.titel)} ${j}" autocomplete="off"></td>`;
+      return `<td><input class="zahl ${fx ? "formel" : ""} ${fehler ? "fehler" : ""} ${abg ? "abgeleitet" : ""} ${rb ? "rb" : ""} ${gesp ? "gesp" : ""}" data-nr="${c.nr}" data-an="${anteil}" data-j="${j}" ${abg || rb || gesp ? "readonly" : ""}
+        value="${h(zahlZeigen(e && e[anteil][j]))}" title="${h(titel)}" aria-label="${h(c.titel)} ${ANTEIL_NAME[anteil]} ${j}" autocomplete="off"></td>`;
+    };
+    const fortZelle = (c, e, anteil) => {
+      const f = fortRegel(e, anteil), rb = hatRechenblatt(e);
+      return `<td class="fort-sp"><button class="fortknopf ${f && !rb ? "aktiv" : ""}" data-fort="${c.nr}" data-fortan="${anteil}" ${gesp || rb ? "disabled" : ""} title="${rb ? "Rechenblatt aktiv – keine Fortschreibung" : f ? `Fortschreibung ab ${f.ab} mit ${h(zahlZeigen(f.p))} % pro Jahr – bearbeiten` : "Betrag periodisch in die Folgejahre fortschreiben"}" aria-label="Fortschreiben ${h(c.titel)} ${ANTEIL_NAME[anteil]}">↦${f && !rb ? ` <small>${h(zahlZeigen(f.p))} %</small>` : ""}</button></td>`;
+    };
+    const risikoZelle = (c, e, anteil) => {
+      const r = e ? e[anteil === "hw" ? "rhw" : "rnh"] : null;
+      const jj = hatRisikoJeJahr(e, anteil);
+      const tip = jj ? "Risiko je Jahr (aus dem WiBe-Kalkulator): " + J.map((j) => `${j}: ${zahlZeigen(risikoJahr(e, anteil, j))} %`).join(", ") + ". Eine Eingabe hier ersetzt es durch einen Wert für alle Jahre." : "";
+      return `<td><input class="zahl risiko ${jj ? "jejahr" : ""}" inputmode="decimal" data-risiko="${c.nr}" data-an="${anteil}" ${gesp ? "readonly" : ""} value="${jj ? "" : h(zahlZeigen(r))}" aria-label="Risiko in Prozent ${h(c.titel)} ${ANTEIL_NAME[anteil]}" placeholder="${jj ? "je Jahr" : "–"}" title="${h(tip)}"></td>`;
     };
     const zeilen = (g, tiefe) => g.kinder.map((c) => {
       if (c.art === "gruppe") {
         return `<tr class="zw t${tiefe}"><th colspan="${sp}" scope="rowgroup"><span class="knr">${c.nr}</span> ${h(c.titel)}</th></tr>${zeilen(c, tiefe + 1)}`;
       }
-      const e = alt.m[c.nr];
-      const r = e ? e[anteil === "hw" ? "rhw" : "rnh"] : null;
-      return `<tr class="kr ${ui.hilfe === c.nr ? "fokus" : ""}" data-nr="${c.nr}">
-        <th scope="row"><div class="krzeile">
+      const e = alt.m[c.nr], rb = hatRechenblatt(e), fokus = ui.hilfe === c.nr ? "fokus" : "";
+      return `<tr class="kr kr-hw ${fokus}" data-nr="${c.nr}">
+        <th scope="rowgroup" rowspan="2"><div class="krzeile">
           <span class="kn ${c.kosten ? "k" : "n"}" title="${c.kosten ? "Kosten" : "Nutzen"}" role="img" aria-label="${c.kosten ? "Kosten" : "Nutzen"}">${c.kosten ? "K" : "N"}</span>
           <button class="krname" data-hilfe="${c.nr}" aria-expanded="${ui.hilfe === c.nr}" title="Erläuterung ein-/ausblenden"><span class="knr">${c.nr}</span> ${h(c.titel)}</button>
           <button class="infoknopf" data-hilfe="${c.nr}" aria-expanded="${ui.hilfe === c.nr}" aria-label="Erläuterung zu ${h(c.titel)} ein-/ausblenden" title="Erläuterung ein-/ausblenden">i</button>
-          <button class="notizknopf ${notizVon(alt, c.nr) ? "hat" : ""}" data-notizedit="${c.nr}" aria-expanded="${ui.notiz === c.nr}" aria-label="Notiz zu ${h(c.titel)}" title="${notizVon(alt, c.nr) ? "Notiz bearbeiten" : "Notiz hinzufügen"}">✎</button>
+          <button class="notizknopf ${notizVon(alt, c.nr) ? "hat" : ""}" data-notizedit="${c.nr}" ${gesp ? "disabled" : ""} aria-expanded="${ui.notiz === c.nr}" aria-label="Notiz zu ${h(c.titel)}" title="${notizVon(alt, c.nr) ? "Notiz bearbeiten" : "Notiz hinzufügen"}">✎</button>
         </div></th>
-        ${J.map((j) => zelle(c, e, j)).join("")}
-        <td class="fort-sp">${(() => {
-          const f = fortRegel(e, anteil);
-          return `<button class="fortknopf ${f ? "aktiv" : ""}" data-fort="${c.nr}" title="${f ? `Fortschreibung ab ${f.ab} mit ${h(zahlZeigen(f.p))} % pro Jahr – bearbeiten` : "Betrag periodisch in die Folgejahre fortschreiben"}" aria-label="Fortschreiben ${h(c.titel)}">↦${f ? ` <small>${h(zahlZeigen(f.p))} %</small>` : ""}</button>`;
-        })()}</td>
-        <td><input class="zahl risiko" inputmode="decimal" data-risiko="${c.nr}" value="${h(zahlZeigen(r))}" aria-label="Risiko in Prozent ${h(c.titel)}" placeholder="–"></td>
-        <td class="summe" data-calc="nom:${c.nr}"></td><td class="summe bw" data-calc="bw:${c.nr}"></td></tr>
+        <td class="anteil"><span class="anteil-tag hw" title="haushaltswirksam">hw</span></td>
+        ${J.map((j) => zelle(c, e, j, "hw")).join("")}
+        ${fortZelle(c, e, "hw")}
+        <td class="rb-sp" rowspan="2"><button class="rbknopf ${rb ? "aktiv" : ""}" data-rb="${c.nr}" title="${rb ? `Rechenblatt mit ${e.rb.length} Position${e.rb.length === 1 ? "" : "en"} – öffnen` : "Rechenblatt: Betrag aus Positionen (Anzahl × Betrag) berechnen"}" aria-label="Rechenblatt ${h(c.titel)}">▦${rb ? ` <small>${e.rb.length}</small>` : ""}</button></td>
+        ${risikoZelle(c, e, "hw")}
+        <td class="summe" data-calc="nom:${c.nr}:hw"></td><td class="summe bw" data-calc="bw:${c.nr}:hw"></td></tr>
+        <tr class="kr kr-nh ${fokus}" data-nr="${c.nr}">
+        <td class="anteil"><span class="anteil-tag nh" title="nicht haushaltswirksam">nhw</span></td>
+        ${J.map((j) => zelle(c, e, j, "nh")).join("")}
+        ${fortZelle(c, e, "nh")}
+        ${risikoZelle(c, e, "nh")}
+        <td class="summe" data-calc="nom:${c.nr}:nh"></td><td class="summe bw" data-calc="bw:${c.nr}:nh"></td></tr>
         ${ui.hilfe === c.nr ? `<tr class="info"><td colspan="${sp}"><div class="hilfetext">${c.info ? absaetze(c.info) : "<p>Für dieses Kriterium enthält der Katalog keine Erläuterung.</p>"}</div></td></tr>` : ""}
         ${notizBereich(c, alt, sp)}`;
     }).join("");
@@ -538,10 +778,11 @@
       const inhalt = c.art === "gruppe" ? zeilen(c, 0) : zeilen({ kinder: [c] }, 0);
       return `<section class="karte tabelle-karte">
         <div class="karte-kopf"><h2><span class="knr">${c.nr}</span> ${h(c.titel)}</h2>
-          <div class="zwsumme">Barwert <strong data-calc="g:${c.nr}"></strong></div></div>
-        <div class="scroll"><table class="erfassung">
-          <thead><tr><th scope="col" class="krsp">Kriterium</th>${J.map((j) => `<th scope="col">${j}</th>`).join("")}
+          <div class="zwsumme">Barwert <span class="klein">hw</span> <span data-calc="g:${c.nr}:hw"></span> · <span class="klein">nhw</span> <span data-calc="g:${c.nr}:nh"></span> · gesamt <strong data-calc="g:${c.nr}:ges"></strong></div></div>
+        <div class="scroll"><table class="erfassung monetaer">
+          <thead><tr><th scope="col" class="krsp">Kriterium</th><th scope="col" class="anteil" title="haushaltswirksam / nicht haushaltswirksam"><span class="sr">Anteil</span></th>${J.map((j) => `<th scope="col">${j}</th>`).join("")}
             <th scope="col" title="Periodisch fortschreiben"><span class="sr">Fortschreiben</span></th>
+            <th scope="col" title="Rechenblatt"><span class="sr">Rechenblatt</span></th>
             <th scope="col" title="Risikozuschlag (Kosten) bzw. -abschlag (Nutzen) in Prozent">Risiko %</th><th scope="col">Summe</th><th scope="col">Barwert</th></tr></thead>
           <tbody>${inhalt}</tbody></table></div></section>`;
     }).join("");
@@ -549,22 +790,19 @@
     return `<header class="seitenkopf"><h1>${h(gruppe.titel)}</h1>
       <details class="erklaerung"><summary>Worum geht es in diesem Abschnitt?</summary>${absaetze(gruppe.info)}</details></header>
       <div class="werkzeugleiste klebend">${altTabs()}
-        <div class="segment" role="radiogroup" aria-label="Anteil">
-          <button role="radio" aria-checked="${anteil === "hw"}" class="${anteil === "hw" ? "aktiv" : ""}" data-anteil="hw">Haushaltswirksam</button>
-          <button role="radio" aria-checked="${anteil === "nh"}" class="${anteil === "nh" ? "aktiv" : ""}" data-anteil="nh">Nicht haushaltswirksam</button>
-        </div>
         <dl class="summenleiste" aria-label="Barwerte dieses Abschnitts">
           <div><dt>Barwert hw</dt><dd data-calc="seite:hw"></dd></div>
           <div><dt>Barwert nhw</dt><dd data-calc="seite:nh"></dd></div>
           <div class="gesamt"><dt>Abschnitt gesamt</dt><dd data-calc="seite:ges"></dd></div>
         </dl></div>
-      <p class="hinweis klein">Beträge in Euro je Jahr (nominal), gerade angezeigt: <strong>${anteil === "hw" ? "haushaltswirksam" : "nicht haushaltswirksam"}</strong>. Mit <kbd>Enter</kbd> geht es zur nächsten Zeile.
+      ${sperrBanner(alt)}
+      <p class="hinweis klein">Beträge in Euro je Jahr (nominal). Je Kriterium steht oben der <span class="anteil-tag hw">hw</span> haushaltswirksame, darunter der <span class="anteil-tag nh">nhw</span> nicht haushaltswirksame Anteil. Mit <kbd>Enter</kbd> geht es zur nächsten Zeile.
         Formeln beginnen mit <kbd>=</kbd>, z. B. <code>=12*850</code> oder <code>=40000*(1+3%)</code>${S.richtwerte.length
           ? `, auch mit <button class="link" data-schritt="richtwerte">Richtwerten</button> wie <code>=${h(S.richtwerte[0].name)}*0,5</code> (<kbd>Strg</kbd>+<kbd>Leertaste</kbd> zeigt alle)`
           : ` – mit <button class="link" data-schritt="richtwerte">Richtwerten</button> auch Kostensätze wie <code>=PK_gD*0,5</code>`}.
         Mit <span class="fortknopf mini">↦</span> wird ein Betrag periodisch in die Folgejahre fortgeschrieben.
         Ein Klick auf ein Kriterium blendet die Erläuterung aus dem Katalog ein.</p>
-      <p class="legende-zellen"><span class="kn k">K</span> Kosten <span class="kn n">N</span> Nutzen <span class="lz formel"></span> Formel <span class="lz abgeleitet"></span> fortgeschrieben</p>
+      <p class="legende-zellen"><span class="kn k">K</span> Kosten <span class="kn n">N</span> Nutzen <span class="lz formel"></span> Formel <span class="lz abgeleitet"></span> fortgeschrieben <span class="lz rbz"></span> aus Rechenblatt ▦</p>
       ${karten}
       ${weiterZurueck()}`;
   }
@@ -602,7 +840,7 @@
           <span class="gewicht" title="Gewicht des Kriteriums">Gewicht ${k.gewicht}</span>
           <span class="qpunkte">${v === undefined || v === null ? "–" : v * k.gewicht} <small>/ ${k.gewicht * 10}</small></span></div>
         <div class="skala" role="radiogroup" aria-label="${h(k.titel)}">${Array.from({ length: 11 }, (_, i) =>
-          `<button role="radio" aria-checked="${v === i}" class="${v === i ? "aktiv" : ""} ${k.optionen[i] ? "anker" : ""}" data-punkt="${i}" data-nr="${k.nr}" title="${h(optionsText(k, i))}">${i}</button>`).join("")}</div>
+          `<button role="radio" aria-checked="${v === i}" class="${v === i ? "aktiv" : ""} ${k.optionen[i] ? "anker" : ""}" data-punkt="${i}" data-nr="${k.nr}" ${istGesperrt(alt) ? "disabled" : ""} title="${h(optionsText(k, i))}">${i}</button>`).join("")}</div>
         <p class="qtext">${h(optionsText(k, v))}</p>
         ${notizBereich(k, alt, null)}</div>`;
     };
@@ -616,6 +854,7 @@
     return `<header class="seitenkopf"><h1>${h(gruppe.titel)} <span class="kennwert">${h(gruppe.kennwert)}</span></h1>
       <details class="erklaerung"><summary>Worum geht es in diesem Abschnitt?</summary>${absaetze(gruppe.info)}</details></header>
       <div class="werkzeugleiste">${altTabs()}</div>
+      ${sperrBanner(alt)}
       <p class="hinweis klein">Bewerten Sie jedes Kriterium mit 0 bis 10 Punkten. Hervorgehobene Stufen sind im Katalog beschrieben; die Beschreibung erscheint unter der Skala. Ein zweiter Klick hebt die Bewertung auf.</p>
       <div class="zweispaltig"><div>${karten}</div>
       <aside class="seitenleiste"><div class="klebrig">
@@ -627,6 +866,7 @@
       ${weiterZurueck()}`;
   }
 
+  const NW_FARBEN = ["var(--q)", "var(--e)", "#2f7d5b", "#b7791f", "#7b4fa3"];
   function seiteErgebnis() {
     const kz = S.alternativen.map(kennzahlen);
     const warnungen = [];
@@ -636,11 +876,11 @@
     }
     if (S.projekt.zinssatz === null || S.projekt.zinssatz === "") warnungen.push(["projekt", "Es ist kein Kalkulationszinssatz eingetragen; die Barwerte sind deshalb nicht abgezinst."]);
     S.alternativen.forEach((a, i) => {
-      [GRUPPE_Q, GRUPPE_E].forEach((g, gi) => {
-        const p = kz[i][gi ? "e" : "q"];
-        if (p.bewertet < p.gesamt) warnungen.push([gi ? "e" : "q", `${a.name}: ${p.gesamt - p.bewertet} Kriterien in „${g.titel}“ sind noch nicht bewertet.`]);
+      QUALITATIV.forEach((g, gi) => {
+        const p = kz[i].nw[gi];
+        if (p.bewertet < p.gesamt) warnungen.push([schrittVonNr(g.nr), `${a.name}: ${p.gesamt - p.bewertet} Kriterien in „${g.titel}“ sind noch nicht bewertet.`]);
       });
-      if (!MONETAER.some((k) => hatWerte(a, k.nr))) warnungen.push(["g1", `${a.name}: Es sind noch keine Kosten oder Nutzen erfasst.`]);
+      if (MONETAER_GRUPPEN.length && !MONETAER.some((k) => hatWerte(a, k.nr))) warnungen.push([schrittVonNr(MONETAER_GRUPPEN[0].nr), `${a.name}: Es sind noch keine Kosten oder Nutzen erfasst.`]);
     });
     const bestes = (f) => { const w = kz.map(f); const m = Math.max(...w); const alleGleich = w.every((x) => x === w[0]); return w.map((x) => !alleGleich && x === m); };
     const zeile = (label, sub, f, fmt) => {
@@ -656,13 +896,12 @@
     return `<header class="seitenkopf"><h1>Ergebnis</h1><p>Die Kennwerte werden laufend aus Ihren Eingaben berechnet. Der Excel-Export enthält alle Eingaben mit nachvollziehbaren Formeln.</p></header>
       ${warnungen.length ? `<section class="karte warnkarte"><h2>Noch offen</h2><ul>${warnungen.map(([s, t]) => `<li><button class="link" data-schritt="${s}">${h(t)}</button></li>`).join("")}</ul></section>` : ""}
       <section class="karte"><h2>Kennwerte im Vergleich</h2>
-        <div class="scroll"><table class="ergebnis"><thead><tr><th></th>${S.alternativen.map((a) => `<th scope="col">${h(a.name)}</th>`).join("")}</tr></thead><tbody>
+        <div class="scroll"><table class="ergebnis"><thead><tr><th></th>${S.alternativen.map((a) => `<th scope="col">${istGesperrt(a) ? "🔒 " : ""}${h(a.name)}</th>`).join("")}</tr></thead><tbody>
         ${zeile(kw.Kapitalwertbezeichnung, kw.Kapitalwertname, (x) => x.kw, eur)}
         ${zeile(kw.TeilkapitalwertbezeichnungHW, kw.TeilkapitalwertnameHW, (x) => x.kwH, eur)}
         ${zeile(kw.TeilkapitalwertbezeichnungNH, kw.TeilkapitalwertnameNH, (x) => x.kwNH, eur)}
         ${zeile("Risikoangepasster Kapitalwert", kw.Risikowertname, (x) => x.kwR, eur)}
-        ${zeile(GRUPPE_Q.titel, GRUPPE_Q.kennwert + " · max. 1000", (x) => x.q.wert, String)}
-        ${zeile(GRUPPE_E.titel, GRUPPE_E.kennwert + " · max. 1000", (x) => x.e.wert, String)}
+        ${QUALITATIV.map((g, gi) => zeile(g.titel, `${g.kennwert} · max. ${kz.length ? kz[0].nw[gi].max : ""}`, (x) => x.nw[gi].wert, String)).join("")}
         <tr><th scope="row">Amortisation<small>Jahr, ab dem der kumulierte Barwert positiv bleibt</small></th>${kz.map((x) => `<td>${x.amortisation || "–"}</td>`).join("")}</tr>
         </tbody></table></div>
         ${S.alternativen.length > 1 ? `<p class="hinweis klein">Grün markiert: jeweils bester Wert.</p>` : ""}</section>
@@ -670,45 +909,55 @@
         <section class="karte"><h2>Kapitalwert</h2><div class="diagramm">${kz.map((x, i) => `<div class="dzeile"><span>${h(S.alternativen[i].name)}</span>
           <div class="divergent"><span class="${x.kw < 0 ? "neg" : "pos"}" style="width:${(Math.abs(x.kw) / maxKw) * 50}%"></span></div><strong class="${x.kw < 0 ? "neg" : ""}">${eur(x.kw)}</strong></div>`).join("")}</div></section>
         <section class="karte"><h2>Nutzwerte</h2><div class="diagramm">${kz.map((x, i) => `<div class="dzeile"><span>${h(S.alternativen[i].name)}</span>
-          <div class="doppel"><div class="balken q"><span style="width:${x.q.wert / 10}%"></span></div><div class="balken e"><span style="width:${x.e.wert / 10}%"></span></div></div>
-          <strong>${x.q.wert} / ${x.e.wert}</strong></div>`).join("")}
-          <p class="legende"><span class="lq"></span>${h(GRUPPE_Q.kennwert)} <span class="le"></span>${h(GRUPPE_E.kennwert)}</p></div></section>
+          <div class="doppel">${x.nw.map((n, gi) => `<div class="balken"><span style="width:${n.max ? (n.wert / n.max) * 100 : 0}%;background:${NW_FARBEN[gi % NW_FARBEN.length]}"></span></div>`).join("")}</div>
+          <strong>${x.nw.map((n) => n.wert).join(" / ")}</strong></div>`).join("")}
+          <p class="legende">${QUALITATIV.map((g, gi) => `<span style="background:${NW_FARBEN[gi % NW_FARBEN.length]}"></span>${h(g.kennwert)}`).join(" ")}</p></div></section>
       </div>
       <section class="karte"><div class="karte-kopf"><h2>Jahresübersicht</h2>${altTabs()}</div>
         <div class="scroll"><table class="jahre"><thead><tr><th scope="col">Jahr</th><th scope="col">Kosten</th><th scope="col">Nutzen</th><th scope="col">Saldo</th><th scope="col">Abzinsungsfaktor</th><th scope="col">Barwert</th><th scope="col">kumuliert</th></tr></thead>
         <tbody>${ka.reihe.map((r) => `<tr><th scope="row">${r.jahr}</th><td>${eur(r.kosten)}</td><td>${eur(r.nutzen)}</td><td class="${r.saldo < 0 ? "neg" : ""}">${eur(r.saldo)}</td>
           <td>${r.faktor.toLocaleString("de-DE", { minimumFractionDigits: 4, maximumFractionDigits: 4 })}</td><td class="${r.bw < 0 ? "neg" : ""}">${eur(r.bw)}</td><td class="${r.kum < 0 ? "neg" : ""}"><strong>${eur(r.kum)}</strong></td></tr>`).join("")}</tbody></table></div>
         <p class="untertitel">${h(alt.name)} · haushaltswirksam und nicht haushaltswirksam zusammen</p></section>
+      ${versionsVergleich()}
       ${notizenKarte()}
       <section class="karte export"><div><h2>Export</h2><p>Excel-Arbeitsmappe mit Übersicht, allen monetären Eingaben je Alternative, der Nutzwertbewertung und den Notizen. Summen und Barwerte stehen als Formeln in der Datei.</p></div>
-        <button class="btn primaer gross" data-aktion="excel">Excel-Datei erstellen</button></section>
+        <div class="knopfgruppe senkrecht"><button class="btn primaer gross" data-aktion="excel">Excel-Datei erstellen</button>
+          <button class="btn" data-aktion="xml-export" title="Projektdatei im Format des WiBe-Kalkulators (dort: Projekt importieren)">Für WiBe-Kalkulator (XML)</button></div></section>
       ${weiterZurueck()}`;
   }
 
   // ---------- Rendering ----------
   function render() {
-    renderNav();
-    const s = SCHRITTE.find((x) => x.id === ui.schritt);
     const main = $("#inhalt");
+    if (ui.schritt === "katalog" && ui.kat) { renderNav(); main.innerHTML = seiteKatalog(); return; }
+    let s = SCHRITTE.find((x) => x.id === ui.schritt);
+    if (!s) { ui.schritt = "projekt"; s = SCHRITTE[0]; }
+    renderNav();
     if (s.id === "projekt") main.innerHTML = seiteProjekt();
     else if (s.id === "richtwerte") main.innerHTML = seiteRichtwerte();
     else if (s.id === "alternativen") main.innerHTML = seiteAlternativen();
-    else if (s.id === "g1" || s.id === "g2") main.innerHTML = seiteMonetaer(s.gruppe);
-    else if (s.id === "q" || s.id === "e") main.innerHTML = seiteQualitativ(s.gruppe);
+    else if (s.gruppe && s.gruppe.typ === 1) main.innerHTML = seiteMonetaer(s.gruppe);
+    else if (s.gruppe) main.innerHTML = seiteQualitativ(s.gruppe);
     else main.innerHTML = seiteErgebnis();
+    if (versionGesperrt() && (s.id === "richtwerte" || s.id === "alternativen")) {
+      $("header", main).insertAdjacentHTML("afterend", versionBanner());
+      $$('input[data-rw]', main).forEach((el) => { el.readOnly = true; });
+      $$('[data-aktion^="rw-"], [data-aktion="alt-neu"], [data-aktion="alt-kopieren"], [data-aktion="alt-sperre"], [data-aktion="alt-loeschen"]', main)
+        .forEach((el) => { if (!el.closest(".sperrhinweis")) el.disabled = true; });
+    }
     aktualisiereBerechnungen();
   }
 
   function aktualisiereBerechnungen() {
     const s = SCHRITTE.find((x) => x.id === ui.schritt);
-    if (!s.gruppe || s.gruppe.typ !== 1) return;
-    const alt = aktAlt(), anteil = ui.anteil;
+    if (!s || !s.gruppe || s.gruppe.typ !== 1) return;
+    const alt = aktAlt();
     for (const el of $$("[data-calc]")) {
-      const [art, nr] = el.dataset.calc.split(":");
+      const [art, nr, an] = el.dataset.calc.split(":");
       let v;
-      if (art === "nom") v = nominal(alt, nr, anteil);
-      else if (art === "bw") v = barwert(alt, findeKnoten(nr), anteil);
-      else if (art === "g") v = gruppenSumme(alt, findeKnoten(nr), anteil);
+      if (art === "nom") v = nominal(alt, nr, an);
+      else if (art === "bw") v = barwert(alt, findeKnoten(nr), an);
+      else if (art === "g") { const g = findeKnoten(nr); v = an === "ges" ? gruppenSumme(alt, g, "hw") + gruppenSumme(alt, g, "nh") : gruppenSumme(alt, g, an); }
       else if (art === "seite") v = nr === "ges" ? gruppenSumme(alt, s.gruppe, "hw") + gruppenSumme(alt, s.gruppe, "nh") : gruppenSumme(alt, s.gruppe, nr);
       el.textContent = (art === "nom" || art === "bw") && !v ? "" : eur(v);
       el.classList.toggle("neg", v < 0);
@@ -718,6 +967,7 @@
   // ---------- Ereignisse ----------
   function setzeProjektfeld(el) {
     const key = el.dataset.projekt;
+    if (sperreAktiv() && RECHENPARAMETER.includes(key)) return;
     let v;
     if (el.type === "checkbox") v = el.checked;
     else if (el.type === "number") v = el.value === "" ? "" : +el.value;
@@ -730,7 +980,17 @@
 
   document.addEventListener("input", (ev) => {
     const el = ev.target;
+    if ((el.dataset.katfeld || el.dataset.katmeta) && ui.kat) return katEingabe(el);
     if (el.dataset.projekt !== undefined) return setzeProjektfeld(el);
+    if (el.dataset.attrfeld) { S.projekt.attribute[+el.dataset.attr][el.dataset.attrfeld] = el.value; speichern(); return; }
+    if (el.dataset.version) {
+      const v = S.versionen.find((x) => x.id === el.dataset.version);
+      if (v.gesperrt) return;
+      if (el.dataset.vfeld === "notiz") v.notiz = el.value;
+      else if (el.value.trim()) v.name = el.value;
+      speichern(); renderNav(); return;
+    }
+    if ((el.dataset.rw || el.dataset.altfeld) && versionGesperrt()) return;
     if (el.dataset.rw) {
       const r = S.richtwerte.find((x) => x.id === el.dataset.rw);
       if (el.dataset.rwj) {
@@ -749,6 +1009,8 @@
       }
       r[el.dataset.rwfeld] = el.value; speichern(); return;
     }
+    if ((el.dataset.notiz || el.dataset.j || el.dataset.risiko) && istGesperrt(aktAlt())) return;
+    if (el.dataset.altfeld && istGesperrt(S.alternativen[+el.dataset.i])) return;
     if (el.dataset.notiz) {
       const alt = aktAlt(), nr = el.dataset.notiz, hat = el.value.trim().length > 0;
       if (!alt.n) alt.n = {};
@@ -761,7 +1023,7 @@
       speichern(); renderNav(); return;
     }
     if (el.dataset.j) {
-      const alt = aktAlt(), an = ui.anteil, j = +el.dataset.j;
+      const alt = aktAlt(), an = el.dataset.an, j = +el.dataset.j;
       let r;
       vorschlaegeZeigen(el);
       try { r = betragLesen(el.value, j, an); } catch (err) {
@@ -775,14 +1037,17 @@
       if (r.formel) e.formel[an][j] = r.formel; else delete e.formel[an][j];
       if (r.v === null) delete e[an][j]; else e[an][j] = r.v;
       const f = fortRegel(e, an);
-      if (f && j === f.ab) { fortAnwenden(e, an); aktualisiereZeile(el.dataset.nr); }
+      if (f && j === f.ab) { fortAnwenden(e, an); aktualisiereZeile(el.dataset.nr, an); }
       aktualisiereBerechnungen(); speichern(); return;
     }
     if (el.dataset.risiko) {
       const v = zahlLesen(el.value);
       el.classList.toggle("ungueltig", Number.isNaN(v));
       if (Number.isNaN(v)) return;
-      eintrag(aktAlt(), el.dataset.risiko)[ui.anteil === "hw" ? "rhw" : "rnh"] = v;
+      const er = eintrag(aktAlt(), el.dataset.risiko);
+      er[el.dataset.an === "hw" ? "rhw" : "rnh"] = v;
+      if (er.rj) delete er.rj[el.dataset.an];
+      el.classList.remove("jejahr"); el.placeholder = "–"; el.title = "";
       aktualisiereBerechnungen(); speichern(); return;
     }
   });
@@ -803,6 +1068,7 @@
 
   document.addEventListener("change", (ev) => {
     const el = ev.target;
+    if (el.id === "versionwahl") return versionWechseln(el.value);
     if (el.dataset.rw && el.dataset.rwfeld === "name") {
       const r = S.richtwerte.find((x) => x.id === el.dataset.rw);
       const neu = el.value.trim(), fehler = richtwertNameFehler(neu, r);
@@ -821,10 +1087,10 @@
     }
   });
 
-  function aktualisiereZeile(nr) {
+  function aktualisiereZeile(nr, an) {
     const e = aktAlt().m[nr];
-    for (const inp of $$(`input[data-nr="${nr}"][data-j]`)) {
-      if (inp !== document.activeElement) inp.value = zahlZeigen(e && e[ui.anteil][inp.dataset.j]);
+    for (const inp of $$(`input[data-nr="${nr}"][data-an="${an}"][data-j]`)) {
+      if (inp !== document.activeElement) inp.value = zahlZeigen(e && e[an][inp.dataset.j]);
     }
   }
 
@@ -838,7 +1104,7 @@
         hinweis("Ungültige Eingabe verworfen – der vorherige Wert gilt weiter.");
         el.classList.remove("ungueltig");
       }
-      el.value = zahlZeigen(e && e[ui.anteil][el.dataset.j]);
+      el.value = zahlZeigen(e && e[el.dataset.an][el.dataset.j]);
       return;
     }
     if ((el.dataset.risiko || "zahl" in el.dataset) && !el.classList.contains("ungueltig")) el.value = zahlZeigen(zahlLesen(el.value));
@@ -853,7 +1119,7 @@
     const el = ev.target, d = el.dataset;
     if (!d) return;
     const istName = d.rwfeld === "name";
-    if (!(d.j || d.formel !== undefined || d.risiko || d.rwj || "zahl" in d || istName)) return;
+    if (!(d.j || d.formel !== undefined || d.risiko || d.rwj || "zahl" in d || istName || (d.rbf && d.rbf !== "bez"))) return;
     const text = ev.data ?? (ev.dataTransfer ? ev.dataTransfer.getData("text/plain") : null);
     if (text == null) return;
     const formel = !!(d.j || d.formel !== undefined);
@@ -889,6 +1155,7 @@
       .sort((a, b) => (b.name.toLowerCase().startsWith(praefix) - a.name.toLowerCase().startsWith(praefix)) || a.name.localeCompare(b.name))
       .slice(0, 8);
     if (!liste.length || (liste.length === 1 && liste[0].name.toLowerCase() === praefix)) return vorschlaegeSchliessen();
+    const an = el.dataset.an || "hw";
     const jahr = +(el.dataset.j || (el.form && el.form.elements.ab && el.form.elements.ab.value) || jahre()[0]);
     const behaelter = el.closest("dialog") || document.body;
     if (!vs.box || vs.box.parentNode !== behaelter) { vorschlaegeSchliessen(); vs.box = document.createElement("div"); vs.box.id = "vorschlaege"; vs.box.setAttribute("role", "listbox"); behaelter.appendChild(vs.box); }
@@ -897,8 +1164,8 @@
     const rect = el.getBoundingClientRect();
     vs.box.style.left = Math.min(rect.left, window.innerWidth - 380) + "px";
     vs.box.style.top = rect.bottom + 4 + "px";
-    vs.box.innerHTML = `<div class="vs-kopf">Richtwerte für ${jahr}, ${ui.anteil === "hw" ? "haushaltswirksam" : "nicht haushaltswirksam"} · ↑↓ wählen, Enter übernehmen</div>` + liste.map((r, i) => {
-      const x = richtwertImJahr(r, jahr, ui.anteil);
+    vs.box.innerHTML = `<div class="vs-kopf">Richtwerte für ${jahr}, ${ANTEIL_NAME[an]} · ↑↓ wählen, Enter übernehmen</div>` + liste.map((r, i) => {
+      const x = richtwertImJahr(r, jahr, an);
       return `<div class="vs-eintrag ${i === vs.i ? "aktiv" : ""}" role="option" aria-selected="${i === vs.i}" data-vs="${i}">
         <strong>${h(r.name)}</strong><span class="vs-bez">${h(r.bezeichnung)}</span><span class="vs-wert">${x ? h(zahlZeigen(x.wert)) + " " + h(r.einheit) : "kein Wert"}</span></div>`;
     }).join("");
@@ -932,13 +1199,13 @@
     const el = ev.target;
     if (el.dataset && el.dataset.j && !el.readOnly) {
       const e = aktAlt().m[el.dataset.nr];
-      const fx = e && e.formel && e.formel[ui.anteil][el.dataset.j];
+      const fx = e && e.formel && e.formel[el.dataset.an][el.dataset.j];
       if (fx) { el.value = fx; el.select(); }
     }
     const tr = ev.target.closest && ev.target.closest("tr.kr");
     if (!tr) return;
     $$("tr.kr.fokus").forEach((x) => x.classList.remove("fokus"));
-    tr.classList.add("fokus");
+    $$(`tr.kr[data-nr="${tr.dataset.nr}"]`).forEach((x) => x.classList.add("fokus"));
   });
 
   function zeigeHilfe(nr) {
@@ -962,8 +1229,8 @@
       if (ev.key === "Escape") { ev.preventDefault(); return vorschlaegeSchliessen(); }
     }
     if (ev.key === " " && ev.ctrlKey && el.dataset && (el.dataset.j || el.dataset.formel !== undefined)) { ev.preventDefault(); return vorschlaegeZeigen(el, true); }
-    if (el.readOnly && el.dataset && el.dataset.j && ev.key.length === 1 && !ev.ctrlKey && !ev.metaKey) {
-      hinweis("Dieser Wert wird fortgeschrieben. Ändern Sie den Betrag im Ausgangsjahr oder die Fortschreibung über ↦.");
+    if (el.readOnly && el.dataset && (el.dataset.j || el.dataset.risiko) && ev.key.length === 1 && !ev.ctrlKey && !ev.metaKey) {
+      hinweis(istGesperrt(aktAlt()) ? "Diese Alternative ist gesperrt. Zum Ändern zuerst entsperren." : hatRechenblatt(aktAlt().m[el.dataset.nr]) ? "Dieser Wert kommt aus dem Rechenblatt. Ändern Sie ihn über ▦." : "Dieser Wert wird fortgeschrieben. Ändern Sie den Betrag im Ausgangsjahr oder die Fortschreibung über ↦.");
     }
     if (ev.key === "Enter" && el.dataset && (el.dataset.j || el.dataset.risiko)) {
       ev.preventDefault();
@@ -978,11 +1245,13 @@
     const b = ev.target.closest("button");
     if (!b) return;
     const d = b.dataset;
+    if (d.kat && ui.kat) return katAktion(d.kat, d.kid, d.typ);
     if (d.schritt) return geheZu(d.schritt);
     if (d.alt !== undefined) { ui.alt = +d.alt; return render(); }
-    if (d.anteil) { ui.anteil = d.anteil; return render(); }
-    if (d.fort) return oeffneFortDialog(d.fort);
+    if (d.fort) return oeffneFortDialog(d.fort, d.fortan || "hw");
+    if (d.rb) return oeffneRechenblatt(d.rb);
     if (d.notizedit) {
+      if (istGesperrt(aktAlt())) return hinweis("Diese Alternative ist gesperrt. Zum Ändern zuerst entsperren.");
       const nr = d.notizedit;
       ui.notiz = ui.notiz === nr ? null : nr;
       neuZeichnen();
@@ -992,7 +1261,7 @@
     }
     if (d.notizgehe) {
       const nr = d.notizgehe;
-      geheZu(SCHRITT_VON_NR[nr.split(".")[0]]);
+      geheZu(schrittVonNr(nr));
       ui.alt = +d.i; ui.notiz = nr; render();
       const ta = $(`textarea[data-notiz="${nr}"]`);
       if (ta) { ta.scrollIntoView({ block: "center" }); ta.focus(); }
@@ -1000,10 +1269,11 @@
     }
     if (d.hilfe) {
       const s = SCHRITTE.find((x) => x.id === ui.schritt);
-      if (s.gruppe && s.gruppe.typ === 1) { ui.hilfe = ui.hilfe === d.hilfe ? null : d.hilfe; const y = window.scrollY; render(); window.scrollTo(0, y); return; }
+      if (s && s.gruppe && s.gruppe.typ === 1) { ui.hilfe = ui.hilfe === d.hilfe ? null : d.hilfe; const y = window.scrollY; render(); window.scrollTo(0, y); return; }
       return zeigeHilfe(d.hilfe);
     }
     if (d.punkt !== undefined) {
+      if (istGesperrt(aktAlt())) return hinweis("Diese Alternative ist gesperrt. Zum Ändern zuerst entsperren.");
       const alt = aktAlt(), v = +d.punkt;
       if (alt.p[d.nr] === v) delete alt.p[d.nr]; else alt.p[d.nr] = v;
       ui.hilfe = d.nr; speichern();
@@ -1011,7 +1281,39 @@
       const btn = $(`.skala button[data-nr="${d.nr}"][data-punkt="${v}"]`); if (btn) btn.focus({ preventScroll: true });
       return;
     }
+    if (versionGesperrt() && /^(rw-|alt-)/.test(d.aktion || "")) return hinweis("Diese Version ist gesperrt. Zum Ändern entsperren oder eine neue Version daraus anlegen.");
     switch (d.aktion) {
+      case "ver-oeffnen": return versionWechseln(d.id);
+      case "attr-neu": {
+        (S.projekt.attribute = S.projekt.attribute || []).push({ name: "", wert: "" });
+        speichern(); neuZeichnen();
+        const inp = $$('input[data-attrfeld="name"]').at(-1); if (inp) inp.focus();
+        return;
+      }
+      case "attr-loeschen": S.projekt.attribute.splice(+d.i, 1); speichern(); return neuZeichnen();
+      case "xml-export": return exportiereOriginal();
+      case "ver-neu": {
+        const haken = $("#vor-sperren");
+        const sperren = haken ? haken.checked : true;
+        if (d.id !== S.aktiveVersion) versionWechseln(d.id);
+        return versionAnlegen(sperren);
+      }
+      case "ver-sperre": {
+        const v = S.versionen.find((x) => x.id === d.id);
+        if (v.gesperrt) {
+          if (!confirm(`Soll „${v.name}“ entsperrt werden? Danach lässt sich dieser Stand wieder ändern.`)) return;
+          v.gesperrt = false; neuBerechnen(); hinweis(`„${v.name}“ entsperrt.`);
+        } else { v.gesperrt = true; ui.notiz = null; hinweis(`„${v.name}“ gesperrt.`); }
+        speichern(); return neuZeichnen();
+      }
+      case "ver-loeschen": {
+        const v = S.versionen.find((x) => x.id === d.id);
+        if (v.gesperrt || S.versionen.length < 2) return;
+        if (!confirm(`„${v.name}“ mit allen Alternativen und Richtwerten löschen?`)) return;
+        if (v.id === S.aktiveVersion) versionWechseln(S.versionen.filter((x) => x.id !== v.id).at(-1).id);
+        S.versionen = S.versionen.filter((x) => x.id !== v.id);
+        speichern(); return neuZeichnen();
+      }
       case "rw-neu": {
         let n = S.richtwerte.length + 1;
         while (findeRichtwert("RW" + n)) n++;
@@ -1045,15 +1347,33 @@
       case "alt-neu": S.alternativen.push(neueAlternative("Alternative " + (S.alternativen.length + 1))); speichern(); return render();
       case "alt-kopieren": {
         const k = JSON.parse(JSON.stringify(S.alternativen[+d.i]));
-        k.id = neueId(); k.name = k.name + " (Kopie)";
-        S.alternativen.splice(+d.i + 1, 0, k); speichern(); return render();
+        k.id = neueId(); k.name = k.name + " (Kopie)"; k.gesperrt = false;
+        S.alternativen.splice(+d.i + 1, 0, k); neuBerechnen(); speichern(); return render();
+      }
+      case "alt-sperre": {
+        const a = S.alternativen[+d.i];
+        if (a.gesperrt) {
+          if (!confirm(`Soll „${a.name}“ entsperrt werden? Danach lassen sich ihre Eingaben wieder ändern, und Formeln mit Richtwerten werden mit den aktuellen Richtwerten neu berechnet.`)) return;
+          a.gesperrt = false; neuBerechnen();
+          hinweis(`„${a.name}“ entsperrt.`);
+        } else {
+          ui.notiz = null; a.gesperrt = true;
+          hinweis(`„${a.name}“ gesperrt – Eingaben sind jetzt schreibgeschützt.`);
+        }
+        speichern(); return neuZeichnen();
       }
       case "alt-loeschen":
+        if (S.alternativen[+d.i].gesperrt) return hinweis("Gesperrte Alternativen lassen sich nicht löschen – bitte zuerst entsperren.");
         if (confirm(`„${S.alternativen[+d.i].name}“ mit allen Eingaben löschen?`)) { S.alternativen.splice(+d.i, 1); ui.alt = 0; speichern(); render(); }
         return;
-      case "neu":
-        if (confirm("Neues Projekt beginnen? Nicht als Datei gespeicherte Eingaben gehen verloren.")) { S = neuesProjekt(); ui.alt = 0; speichern(); geheZu("projekt"); }
-        return;
+      case "neu": return neuesProjektDialog();
+      case "kat-bearbeiten": return katalogEditorOeffnen();
+      case "kat-laden": katalogAusstehend = null; return $("#katalogwahl").click();
+      case "kat-export": return katalogExportieren();
+      case "kat-standard": return katalogWechseln(KATALOG_STANDARD);
+      case "speicheroptionen": return speicherOptionen();
+      case "impressum": return impressumDialog("impressum");
+      case "datenschutz": return impressumDialog("datenschutz");
       case "speichern": return dateiSpeichern();
       case "oeffnen": return $("#dateiwahl").click();
       case "excel": return exportiereExcel();
@@ -1112,7 +1432,7 @@
       </div>
       <div class="auswahl"><label><input type="checkbox" name="beamte" checked> Beamte (einfacher bis höherer Dienst)</label>
         <label><input type="checkbox" name="an" checked> Arbeitnehmer (E 2 bis E 15 Ü)</label>
-        <label><input type="checkbox" name="zins" ${zinsLeer ? "checked" : ""}> Kalkulationszinssatz ${zahlZeigen(PSK.zins)} % ins Projekt übernehmen${zinsLeer ? "" : ` (derzeit ${h(zahlZeigen(+S.projekt.zinssatz))} %)`}</label></div>
+        <label><input type="checkbox" name="zins" ${sperreAktiv() ? "disabled" : zinsLeer ? "checked" : ""}> Kalkulationszinssatz ${zahlZeigen(PSK.zins)} % ins Projekt übernehmen${zinsLeer ? "" : ` (derzeit ${h(zahlZeigen(+S.projekt.zinssatz))} %)`}</label></div>
       <div class="vorschau gross" aria-live="polite"></div>
       <p class="hinweis klein">Die Werte werden für haushaltswirksam und nicht haushaltswirksam gleich eingetragen und lassen sich danach einzeln ändern.
         Eine halbe Stelle gehobener Dienst: <code>=(PK_gD+SK_AP)*(1+GK%)*0,5</code></p>
@@ -1141,17 +1461,107 @@
         r.bezeichnung = x.bezeichnung; r.einheit = x.einheit; r.quelle = PSK.quelle;
         r.werte.hw[jahr] = x.wert; r.werte.nh[jahr] = x.wert;
       });
-      if (fe.zins.checked) S.projekt.zinssatz = PSK.zins;
+      const zinsSetzen = fe.zins.checked && !sperreAktiv();
+      if (zinsSetzen) S.projekt.zinssatz = PSK.zins;
       dlg.close(); neuBerechnen(); speichern(); neuZeichnen();
-      hinweis(`${liste.length} Richtwerte eingetragen (${neu} neu, ${liste.length - neu} aktualisiert)${fe.zins.checked ? `, Zinssatz ${zahlZeigen(PSK.zins)} %` : ""}.`);
+      hinweis(`${liste.length} Richtwerte eingetragen (${neu} neu, ${liste.length - neu} aktualisiert)${zinsSetzen ? `, Zinssatz ${zahlZeigen(PSK.zins)} %` : ""}.`);
     });
     dlg.addEventListener("click", (ev) => { if (ev.target.closest('[data-dlg="abbrechen"]')) dlg.close(); });
     dlg.addEventListener("close", () => dlg.remove());
     vorschau(); dlg.showModal();
   }
 
-  function oeffneFortDialog(nr) {
-    const alt = aktAlt(), an = ui.anteil, k = findeKnoten(nr), J = jahre();
+  // ---------- Rechenblatt ----------
+  const fmtAnzahl = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 4 });
+  function oeffneRechenblatt(nr) {
+    const alt = aktAlt(), k = findeKnoten(nr), J = jahre(), nurLesen = istGesperrt(alt), e0 = alt.m[nr];
+    // Arbeitskopie; ohne Rechenblatt werden vorhandene Beträge als erste Position übernommen
+    const rb = hatRechenblatt(e0) ? klon(e0.rb)
+      : [{ bez: "Position 1", z: Object.fromEntries(J.map((j) => [j, { a: 1, hw: +(e0 && e0.hw[j]) || 0, nh: +(e0 && e0.nh[j]) || 0 }])) }];
+    let dlg = $("#rbdialog"); if (dlg) dlg.remove();
+    dlg = document.createElement("dialog"); dlg.id = "rbdialog";
+    const GROESSEN = [["a", "Anzahl"], ["hw", "Betrag hw (€)"], ["nh", "Betrag nhw (€)"]];
+    const anzeigen = (f, v) => (f === "a" ? fmtAnzahl.format(v ?? 1) : zahlZeigen(v || 0));
+    const zelle = (p, j, f) => {
+      const c = (rb[p].z[j] = rb[p].z[j] || { a: 1, hw: 0, nh: 0 });
+      return `<td><input class="zahl" data-rbp="${p}" data-rbj="${j}" data-rbf="${f}" value="${h(anzeigen(f, c[f]))}" ${nurLesen ? "readonly" : ""} autocomplete="off" aria-label="${h(rb[p].bez)} ${j} ${f === "a" ? "Anzahl" : f === "hw" ? "Betrag haushaltswirksam" : "Betrag nicht haushaltswirksam"}"></td>`;
+    };
+    const summenZeilen = () => {
+      const sm = rechenblattSummen(rb);
+      return ["hw", "nh"].map((an) => `<tr><td></td><th class="rb-groesse">Summe ${an === "hw" ? "hw" : "nhw"}</th>${J.map((j) => `<td class="summe">${eur(sm[an][j] || 0)}</td>`).join("")}</tr>`).join("");
+    };
+    const zeichnen = () => {
+      $(".rb-tabelle", dlg).innerHTML = `<table class="erfassung rb"><thead><tr><th class="krsp">Position</th><th></th>${J.map((j) => `<th scope="col">${j}</th>`).join("")}</tr></thead><tbody>
+        ${rb.map((pos, p) => GROESSEN.map(([f, label], i) => `<tr class="${i === 0 ? "rb-erste" : ""}">
+          ${i === 0 ? `<td rowspan="3" class="rb-pos"><input class="rb-bez" data-rbp="${p}" data-rbf="bez" value="${h(pos.bez)}" ${nurLesen ? "readonly" : ""} aria-label="Bezeichnung der Position">${nurLesen ? "" : `<button type="button" class="btn klein gefahr" data-rbweg="${p}" title="Position löschen" aria-label="Position ${h(pos.bez)} löschen">✕</button>`}</td>` : ""}
+          <th class="rb-groesse" scope="row">${label}</th>${J.map((j) => zelle(p, j, f)).join("")}</tr>`).join("")).join("")}
+        </tbody><tfoot>${summenZeilen()}</tfoot></table>`;
+    };
+    dlg.innerHTML = `<form class="dialog" method="dialog">
+      <h2>Rechenblatt</h2>
+      <p class="untertitel"><span class="knr">${h(k.nr)}</span> ${h(k.titel)} · ${h(alt.name)}${nurLesen ? " · gesperrt, nur Ansicht" : ""}</p>
+      <p class="hinweis klein">Jede Position wird je Jahr als Anzahl × Betrag gerechnet, getrennt nach haushaltswirksam und nicht haushaltswirksam – zum Beispiel 2 Server zu je 4.500 €. Die Summen werden als Jahresbeträge des Kriteriums übernommen.</p>
+      <div class="scroll rb-tabelle"></div>
+      ${nurLesen ? "" : `<button type="button" class="btn klein" data-rbneu>+ Position</button>`}
+      <div class="dialog-knoepfe">
+        ${!nurLesen && hatRechenblatt(e0) ? `<button type="button" class="btn gefahr" data-rbaus title="Die Beträge bleiben als feste Werte stehen">Rechenblatt aufheben</button>` : ""}
+        <span class="platz"></span>
+        <button type="button" class="btn" data-rbab>${nurLesen ? "Schließen" : "Abbrechen"}</button>
+        ${nurLesen ? "" : `<button type="submit" class="btn primaer">Übernehmen</button>`}
+      </div></form>`;
+    document.body.appendChild(dlg);
+    zeichnen();
+    const form = $("form", dlg);
+    form.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && ev.target.tagName === "INPUT") ev.preventDefault(); });
+    form.addEventListener("input", (ev) => {
+      const t = ev.target, d = t.dataset;
+      if (d.rbp === undefined) return;
+      if (d.rbf === "bez") { rb[+d.rbp].bez = t.value; return; }
+      const v = zahlLesen(t.value);
+      t.classList.toggle("ungueltig", Number.isNaN(v));
+      if (Number.isNaN(v)) return;
+      rb[+d.rbp].z[d.rbj][d.rbf] = v === null ? (d.rbf === "a" ? 1 : 0) : v;
+      $("tfoot", dlg).innerHTML = summenZeilen();
+    });
+    form.addEventListener("focusout", (ev) => {
+      const t = ev.target, d = t.dataset;
+      if (d.rbf && d.rbf !== "bez" && !t.classList.contains("ungueltig")) t.value = anzeigen(d.rbf, rb[+d.rbp].z[d.rbj][d.rbf]);
+    });
+    dlg.addEventListener("click", (ev) => {
+      const b = ev.target.closest("button");
+      if (!b) return;
+      if (b.dataset.rbneu !== undefined) {
+        rb.push({ bez: `Position ${rb.length + 1}`, z: Object.fromEntries(J.map((j) => [j, { a: 1, hw: 0, nh: 0 }])) });
+        zeichnen();
+        const inp = $$(".rb-bez", dlg).at(-1); inp.focus(); inp.select();
+        return;
+      }
+      if (b.dataset.rbweg !== undefined) { rb.splice(+b.dataset.rbweg, 1); return zeichnen(); }
+      if (b.dataset.rbab !== undefined) return dlg.close();
+      if (b.dataset.rbaus !== undefined) {
+        if (!confirm("Rechenblatt aufheben? Die Beträge bleiben als feste Werte stehen.")) return;
+        eintrag(alt, nr).rb = null;
+        dlg.close(); speichern(); neuZeichnen();
+        hinweis("Rechenblatt aufgehoben – die Beträge bleiben als feste Werte stehen.");
+      }
+    });
+    form.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      if ($(".ungueltig", dlg)) return hinweis("Bitte die rot markierten Felder korrigieren.");
+      const e = eintrag(alt, nr);
+      e.rb = rb.length ? rb : null;
+      rechenblattAnwenden(e);
+      dlg.close(); speichern(); neuZeichnen();
+      hinweis(e.rb ? `Rechenblatt übernommen (${rb.length} Position${rb.length === 1 ? "" : "en"}).` : "Rechenblatt ohne Positionen – Beträge unverändert.");
+    });
+    dlg.addEventListener("close", () => dlg.remove());
+    dlg.showModal();
+  }
+
+  function oeffneFortDialog(nr, an) {
+    if (istGesperrt(aktAlt())) return hinweis("Diese Alternative ist gesperrt. Zum Ändern zuerst entsperren.");
+    if (hatRechenblatt(aktAlt().m[nr])) return hinweis("Für dieses Kriterium ist ein Rechenblatt aktiv – die Beträge werden dort gepflegt.");
+    const alt = aktAlt(), k = findeKnoten(nr), J = jahre();
     const e = eintrag(alt, nr), f = fortRegel(e, an);
     const ersterMitWert = J.find((j) => +e[an][j]);
     const ab0 = f ? f.ab : ersterMitWert ?? J[0];
@@ -1167,7 +1577,7 @@
         <label class="feld"><span>Ausgangsjahr</span><select name="ab">${J.slice(0, -1).map((j) => `<option ${j === ab0 ? "selected" : ""}>${j}</option>`).join("")}</select></label>
         <label class="feld"><span>Fortschreiben bis einschließlich</span><select name="bis">${J.slice(1).map((j) => `<option ${j === (f ? f.bis : J.at(-1)) ? "selected" : ""}>${j}</option>`).join("")}</select></label>
       </div>
-      <label class="feld"><span>Betrag im Ausgangsjahr (€)</span><input name="betrag" data-formel autocomplete="off" value="${h(startText(ab0))}" placeholder="z. B. 40.000 oder =12*3500">
+      <label class="feld"><span>Betrag im Ausgangsjahr (€)</span><input name="betrag" data-formel data-an="${an}" autocomplete="off" value="${h(startText(ab0))}" placeholder="z. B. 40.000 oder =12*3500">
         <small>Zahl oder Formel. Enthält die Formel Richtwerte, wird sie in jedem Jahr mit dem Richtwert dieses Jahres gerechnet.</small></label>
       <label class="feld"><span>Jährliche Veränderung (%)</span><input name="p" data-zahl autocomplete="off" value="${h(zahlZeigen(f ? f.p : 0))}">
         <small>Zum Beispiel 2 für eine Preissteigerung von 2 % pro Jahr, 0 für gleichbleibende Beträge, negative Werte für sinkende Kosten.</small></label>
@@ -1234,23 +1644,239 @@
   }
   function dateiSpeichern() {
     herunterladen(new Blob([JSON.stringify({ ...S, appVersion: window.WIBE_VERSION }, null, 1)], { type: "application/json" }), dateiname(".wibe.json"));
+    ungesichert = false; speicherStatus("Als Datei gespeichert " + uhrzeit());
   }
   $("#dateiwahl").addEventListener("change", async (ev) => {
     const f = ev.target.files[0];
     ev.target.value = "";
     if (!f) return;
+    let text = "";
     try {
-      S = pruefen(JSON.parse(await f.text()));
+      text = await f.text();
+      if (/^\uFEFF?\s*<Katalog|<!DOCTYPE Katalog/.test(text.slice(0, 400))) return alert("Das ist ein Kriterienkatalog, kein Projekt. Kataloge laden Sie auf der Seite „Projekt“ unter „Kriterienkatalog“.");
+      if (/^\uFEFF?\s*(<\?xml|<!DOCTYPE|<Projekt)/.test(text)) { projektXmlUebernehmen(text); ungesichert = false; return speicherStatus(); }
+      const vorher = K;
+      try { S = pruefen(JSON.parse(text)); } catch (e) { katalogAnwenden(vorher); throw e; }
       neuBerechnen();
-      ui.alt = 0; speichern(); geheZu("ergebnis");
-    } catch (e) { alert("Die Datei konnte nicht geöffnet werden: " + e.message); }
+      ui.alt = 0; ui.kat = null; speichern(); ungesichert = false; speicherStatus(); geheZu("ergebnis");
+    } catch (e) {
+      if (e.katalogFehlt) return katalogNachfragen(text, e.katalogFehlt);
+      alert("Die Datei konnte nicht geöffnet werden: " + e.message);
+    }
   });
+
+  // ---------- Austausch mit dem WiBe-Kalkulator (XML nach projektstruktur.dtd) ----------
+  // Zahlen im deutschen Format mit Tausenderpunkt, Kosten negativ, Risiko je Jahr in %, Datum JJJJ-MM-TT.
+  const orgZahl = (t) => { const v = Number(String(t || "").trim().replace(/\./g, "").replace(",", ".")); return isFinite(v) ? v : 0; };
+  const orgFormat = (v, dez) => new Intl.NumberFormat("de-DE", { minimumFractionDigits: dez, maximumFractionDigits: dez })
+    .format(Math.abs(v) < 0.5 * Math.pow(10, -dez) ? 0 : v);
+
+  function zeigeBericht(titel, absaetze, punkte) {
+    let dlg = $("#berichtdialog"); if (dlg) dlg.remove();
+    dlg = document.createElement("dialog"); dlg.id = "berichtdialog";
+    dlg.innerHTML = `<form class="dialog" method="dialog"><h2>${h(titel)}</h2>${absaetze.map((t) => `<p>${t}</p>`).join("")}
+      ${punkte.length ? `<ul class="berichtliste">${punkte.map((t) => `<li>${h(t)}</li>`).join("")}</ul>` : ""}
+      <div class="dialog-knoepfe"><span class="platz"></span><button class="btn primaer" value="ok">OK</button></div></form>`;
+    document.body.appendChild(dlg);
+    dlg.addEventListener("close", () => dlg.remove());
+    dlg.showModal();
+  }
+
+  function importiereOriginal(text, katVorgabe) {
+    const doc = new DOMParser().parseFromString(text, "application/xml");
+    if (doc.querySelector("parsererror")) throw new Error("Die XML-Datei ist nicht lesbar.");
+    const pr = doc.documentElement;
+    if (pr.nodeName !== "Projekt") throw new Error("Die Datei enthält kein Projekt des WiBe-Kalkulators.");
+    const at = (el, n) => el.getAttribute(n) || "";
+    const katName = at(pr, "Katalog");
+    const katalog = katVorgabe || (katName === K.name ? K : katName === KATALOG_STANDARD.name ? KATALOG_STANDARD : null);
+    if (!katalog) { const f = new Error(`Das Projekt beruht auf dem Katalog „${katName}“.`); f.katalogFehlt = katName; throw f; }
+    const kinder = (el, name) => [...el.children].filter((c) => c.nodeName === name);
+    const notiz = (el) => { const n = kinder(el, "Notiz")[0]; return n ? n.textContent.replace(/\r\n?/g, "\n").replace(/\s+$/, "") : ""; };
+    const punkte = [], z = { versionen: 0, alternativen: 0, betraege: 0, punkte: 0, null: 0, rb: 0, notizen: 0, rj: 0, formeln: 0 };
+
+    const startjahr = +at(pr, "Startdatum").slice(0, 4), jahreN = +at(pr, "Berechnungsjahre") || 5;
+    const J = Array.from({ length: jahreN }, (_, i) => startjahr + i);
+    const rechnen = { startjahr, jahre: jahreN, basisjahr: +at(pr, "Basisjahr") || startjahr, zinssatz: orgZahl(at(pr, "Zinssatz")), abzinsung: at(pr, "Abzinsung") === "1" };
+    const attribute = kinder(pr, "Attribut").map((a) => ({ name: at(a, "Name"), wert: at(a, "Wert") }));
+    const bi = attribute.findIndex((a) => a.name === ATTR_BEHOERDE);
+    const behoerde = bi >= 0 ? attribute.splice(bi, 1)[0].wert : "";
+    const projekt = {
+      name: at(pr, "Name"), bezeichnung: at(pr, "Bezeichnung"), behoerde, projektleiter: at(pr, "Projektleiter"), bearbeiter: at(pr, "Bearbeiter"),
+      notiz: notiz(pr), attribute, anlagedatum: at(pr, "Anlagedatum"), startdatum: at(pr, "Startdatum"), enddatum: at(pr, "Endedatum"),
+      nutzungsdauer: +at(pr, "Nutzungsdauer") || jahreN, ...rechnen,
+    };
+    const kat = new Map(katalog.gruppen.flatMap(alleKriterien).map((k) => [k.nr, k]));
+    const unbekannt = new Set();
+
+    const versionen = kinder(pr, "Version").map((v) => {
+      z.versionen++;
+      const alternativen = kinder(v, "Alternative").map((a) => {
+        z.alternativen++;
+        const alt = { id: neueId(), name: at(a, "Name"), beschreibung: "", notiz: notiz(a), gesperrt: at(a, "Gesperrt") === "1", m: {}, p: {}, n: {}, st: {} };
+        kinder(a, "Kriterium").forEach((kr) => {
+          const nr = at(kr, "Stufe"), k = kat.get(nr);
+          if (!k) return unbekannt.add(nr);
+          const st = at(kr, "Status");
+          if (st && st !== "OFFEN") alt.st[nr] = st;
+          const nz = notiz(kr);
+          if (nz) { alt.n[nr] = nz; z.notizen++; }
+          const bew = kinder(kr, "Bewertung");
+          if (k.typ === 2) {
+            const f = Math.round(orgZahl(at(bew[0] || kr, "Faktor")));
+            if (f > 0) { alt.p[nr] = Math.min(10, f); z.punkte++; } else z.null++;
+            return;
+          }
+          const e = { hw: {}, nh: {}, rhw: null, rnh: null, formel: { hw: {}, nh: {} }, fort: { hw: null, nh: null } };
+          const vz = k.kosten ? -1 : 1, risiko = { hw: {}, nh: {} };
+          let daten = false;
+          bew.forEach((b) => {
+            const j = +at(b, "Jahr");
+            for (const [an, A] of [["hw", "HW"], ["nh", "NH"]]) {
+              const x = vz * orgZahl(at(b, "Betrag" + A));
+              if (Math.abs(x) > 1e-9) { e[an][j] = x; z.betraege++; daten = true; }
+              risiko[an][j] = orgZahl(at(b, "Risiko" + A));
+              const fx = at(b, "Formel" + A).trim();
+              if (fx) {
+                try {
+                  const t = fx.startsWith("=") ? fx : "=" + fx, w = formelAuswerten(t, j, an);
+                  if (Math.abs(w - x) < 0.005) { e.formel[an][j] = t; z.formeln++; }
+                  else if (Math.abs(w + x) < 0.005) { e.formel[an][j] = "=-(" + t.slice(1) + ")"; z.formeln++; }
+                  else punkte.push(`${alt.name} ${nr} ${j}: Formel „${fx}“ passt nicht zum Betrag und wurde nicht übernommen.`);
+                } catch (err) { punkte.push(`${alt.name} ${nr} ${j}: Formel „${fx}“ ist nicht lesbar und wurde nicht übernommen.`); }
+              }
+            }
+          });
+          for (const an of ["hw", "nh"]) {
+            const werte = J.map((j) => risiko[an][j] || 0);
+            if (werte.every((r) => r === werte[0])) { e[an === "hw" ? "rhw" : "rnh"] = werte[0] || null; if (werte[0]) daten = true; }
+            else { e.rj = e.rj || {}; e.rj[an] = Object.fromEntries(J.map((j, i) => [j, werte[i]])); z.rj++; daten = true; }
+          }
+          const rbEl = kinder(kr, "Rechenblatt")[0];
+          if (rbEl) {
+            const rb = kinder(rbEl, "RechenblattZeile").map((zeile) => ({
+              bez: at(zeile, "Bezeichnung"),
+              z: Object.fromEntries(kinder(zeile, "RechenblattZelle").map((c) => [+at(c, "Jahr"),
+                { a: c.hasAttribute("Anzahl") ? orgZahl(at(c, "Anzahl")) : 1, hw: orgZahl(at(c, "BetragHW")), nh: orgZahl(at(c, "BetragNH")) }])),
+            }));
+            if (rb.length) {
+              e.rb = rb; z.rb++; daten = true;
+              const sm = rechenblattSummen(rb);
+              if (["hw", "nh"].some((an) => J.some((j) => Math.abs((sm[an][j] || 0) - (e[an][j] || 0)) > 0.005)))
+                punkte.push(`${alt.name} ${nr}: Rechenblatt und Jahresbeträge weichen voneinander ab – die Jahresbeträge wurden übernommen.`);
+            }
+          }
+          if (daten) alt.m[nr] = e;
+        });
+        return alt;
+      });
+      return { version: { id: neueId(), name: at(v, "Name"), notiz: notiz(v), erstellt: projekt.anlagedatum || heute(), gesperrt: at(v, "Gesperrt") === "1",
+        daten: { rechnen: { ...rechnen }, richtwerte: [], alternativen },
+        aktAlt: (alternativen.find((a) => a.name === at(v, "AktuelleAlternative")) || alternativen[0] || {}).id }, aktAltName: at(v, "AktuelleAlternative") };
+    });
+    if (!versionen.length) throw new Error("Das Projekt enthält keine Version.");
+    const aktiv = versionen.find((x) => x.version.name === at(pr, "AktuelleVersion")) || versionen[0];
+    const daten = aktiv.version.daten;
+    aktiv.version.daten = null;
+    const neu = {
+      version: DATEI_VERSION, katalog: katalog === KATALOG_STANDARD ? katalog.name : katalog, versionen: versionen.map((x) => x.version), aktiveVersion: aktiv.version.id,
+      projekt, richtwerte: daten.richtwerte, alternativen: daten.alternativen,
+    };
+    if (unbekannt.size) punkte.push(`Unbekannte Kriterien übersprungen: ${[...unbekannt].join(", ")}.`);
+    if (z.rj) punkte.push(`Bei ${z.rj} Kriterien ist das Risiko je Jahr verschieden. Es wurde je Jahr übernommen; die Risiko-Spalte zeigt dann „je Jahr“.`);
+    if (z.null) punkte.push("Punktbewertungen mit 0 Punkten stehen jetzt als „nicht bewertet“ da, weil der WiBe-Kalkulator 0 und unbewertet nicht unterscheidet. Am Ergebnis ändert das nichts.");
+    const absaetze = [`<strong>${h(projekt.name)}</strong>: ${z.versionen} Version${z.versionen === 1 ? "" : "en"}, ${z.alternativen} Alternative${z.alternativen === 1 ? "" : "n"}, `
+      + `${z.betraege} Jahresbeträge, ${z.rb} Rechenblätter, ${z.punkte} Punktbewertungen, ${z.notizen} Notizen zu Kriterien${z.formeln ? `, ${z.formeln} Formeln` : ""}.`,
+      "Zeitraum, Bezugsjahr und Zinssatz gelten im WiBe-Kalkulator für das ganze Projekt und wurden in jede Version übernommen."];
+    return { S: neu, absaetze, punkte, uiAlt: Math.max(0, daten.alternativen.findIndex((a) => a.name === aktiv.aktAltName)) };
+  }
+
+  function exportiereOriginal() {
+    const warn = [], p = S.projekt, J = jahre();
+    const x = (t) => String(t ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    const nz = (t) => x(String(t).replace(/\r\n?/g, "\n").trim()).replace(/\n/g, "\r\n");
+    const kuerzen = (t, n, was) => {
+      t = String(t || "").replace(/\s+/g, " ").trim();
+      if (t.length > n) { warn.push(`${was} „${t.slice(0, 40)}…“ auf ${n} Zeichen gekürzt (Grenze des WiBe-Kalkulators).`); t = t.slice(0, n).trim(); }
+      return t;
+    };
+    const eindeutig = (namen, n, was) => {
+      const da = new Set();
+      return namen.map((nm) => {
+        let b = kuerzen(nm || was, n, was), i = 2;
+        while (da.has(b)) { const suf = ` ${i++}`; b = b.slice(0, n - suf.length) + suf; }
+        da.add(b); return b;
+      });
+    };
+    // Zeitraum und Zinssatz gelten im WiBe-Kalkulator für das ganze Projekt – maßgeblich ist die geöffnete Version.
+    S.versionen.forEach((v) => {
+      if (v.id !== S.aktiveVersion && RECHENPARAMETER.some((k) => String(v.daten.rechnen[k]) !== String(p[k])))
+        warn.push(`„${v.name}“ hat einen anderen Zeitraum, Bezugsjahr oder Zinssatz. Im WiBe-Kalkulator gelten für alle Versionen die Werte der geöffneten Version „${aktVersion().name}“.`);
+    });
+    const start = p.startdatum && +p.startdatum.slice(0, 4) === +p.startjahr ? p.startdatum : `${p.startjahr}-01-01`;
+    const ende = p.enddatum && +p.enddatum.slice(0, 4) === +p.startjahr + +p.jahre ? p.enddatum : `${+p.startjahr + +p.jahre}${start.slice(4)}`;
+    let bezeichnung = String(p.bezeichnung || "").replace(/\s+/g, " ").trim(), projNotiz = String(p.notiz || "").trim();
+    if (bezeichnung.length > 50) { projNotiz = `Kurzbeschreibung: ${bezeichnung}${projNotiz ? "\n\n" + projNotiz : ""}`; warn.push("Die Kurzbeschreibung ist länger als 50 Zeichen; sie steht vollständig in der Projektnotiz."); }
+    const vNamen = eindeutig(S.versionen.map((v) => v.name), 30, "Versionsname");
+    const z = [`<?xml version="1.0" encoding="UTF-8"?>`, `<!DOCTYPE Projekt PUBLIC "-//BMI KBSt//DTD WiBe Kalkulator Projektstruktur 1.0//DE" "projektstruktur.dtd">`, ``,
+      `<Projekt Name="${x(kuerzen(p.name, 50, "Projektname"))}" Katalog="${x(K.name)}" Bezeichnung="${x(kuerzen(bezeichnung, 50, "Kurzbeschreibung"))}" Anlagedatum="${p.anlagedatum || heute()}" Aenderungsdatum="${heute()}" Startdatum="${start}" Endedatum="${ende}" Basisjahr="${p.basisjahr}" Nutzungsdauer="${p.nutzungsdauer || p.jahre}" Berechnungsjahre="${p.jahre}" Zinssatz="${orgFormat(+p.zinssatz || 0, 3)}" Abzinsung="${p.abzinsung ? 1 : 0}" Projektleiter="${x(kuerzen(p.projektleiter, 30, "Projektleitung"))}" Bearbeiter="${x(kuerzen(p.bearbeiter, 30, "Bearbeitung"))}" AktuelleVersion="${x(vNamen[S.versionen.indexOf(aktVersion())])}">`];
+    if (projNotiz) z.push(`  <Notiz>${nz(projNotiz)}</Notiz>`);
+    const attribute = [...(p.attribute || []).filter((a) => a.name && a.name.trim()), ...(p.behoerde ? [{ name: ATTR_BEHOERDE, wert: p.behoerde }] : [])];
+    attribute.forEach((a) => z.push(`  <Attribut Name="${x(kuerzen(a.name, 40, "Attributname"))}"${a.wert ? ` Wert="${x(kuerzen(a.wert, 255, "Attributwert"))}"` : ""}></Attribut>`));
+    let werteStatt = false;
+    const kriterien = K.gruppen.flatMap(alleKriterien);
+    S.versionen.forEach((v, vi) => mitStand(v, () => {
+      const aNamen = eindeutig(S.alternativen.map((a) => a.name), 30, "Name der Alternative");
+      const aktAltIdx = v.id === S.aktiveVersion ? Math.min(ui.alt, aNamen.length - 1) : Math.max(0, S.alternativen.findIndex((a) => a.id === v.aktAlt));
+      z.push(`  <Version Name="${x(vNamen[vi])}" Nummer="${vi + 1}" Gesperrt="${v.gesperrt ? 1 : 0}" AktuelleAlternative="${x(aNamen[aktAltIdx])}">`);
+      if (v.notiz && v.notiz.trim()) z.push(`    <Notiz>${nz(v.notiz)}</Notiz>`);
+      if (S.richtwerte.length) werteStatt = true;
+      S.alternativen.forEach((a, ai) => {
+        z.push(`    <Alternative Name="${x(aNamen[ai])}" Nummer="${ai + 1}" Gesperrt="${a.gesperrt ? 1 : 0}">`);
+        const an = [a.beschreibung, a.notiz].map((t) => String(t || "").trim()).filter(Boolean).join("\n\n");
+        if (an) z.push(`      <Notiz>${nz(an)}</Notiz>`);
+        kriterien.forEach((k) => {
+          z.push(`      <Kriterium Bewertungstyp="${k.typ}" Stufe="${k.nr}" Bezeichnung="${x(k.titel)}" Status="${(a.st && a.st[k.nr]) || "OFFEN"}">`);
+          const n = notizVon(a, k.nr);
+          if (n.trim()) z.push(`        <Notiz>${nz(n)}</Notiz>`);
+          if (k.typ === 2) z.push(`        <Bewertung Faktor="${a.p[k.nr] ?? 0}" />`);
+          else {
+            const e = a.m[k.nr], vz = k.kosten ? -1 : 1;
+            if (e && (Object.keys(e.formel?.hw || {}).length || Object.keys(e.formel?.nh || {}).length || e.fort?.hw || e.fort?.nh)) werteStatt = true;
+            if (hatRechenblatt(e)) {
+              z.push(`        <Rechenblatt>`);
+              e.rb.forEach((pos, pi) => {
+                z.push(`          <RechenblattZeile Nummer="${pi}" Bezeichnung="${x(pos.bez)}">`);
+                J.forEach((j) => {
+                  const c = pos.z[j] || { a: 1, hw: 0, nh: 0 };
+                  z.push(`            <RechenblattZelle Jahr="${j}" Anzahl="${orgFormat(c.a ?? 1, 4)}" BetragHW="${orgFormat(+c.hw || 0, 2)}" BetragNH="${orgFormat(+c.nh || 0, 2)}" />`);
+                });
+                z.push(`          </RechenblattZeile>`);
+              });
+              z.push(`        </Rechenblatt>`);
+            }
+            J.forEach((j) => z.push(`        <Bewertung Jahr="${j}" BetragHW="${orgFormat(vz * betrag(a, k.nr, "hw", j), 2)}" BetragNH="${orgFormat(vz * betrag(a, k.nr, "nh", j), 2)}" RisikoHW="${orgFormat(risikoJahr(e, "hw", j), 2)}" RisikoNH="${orgFormat(risikoJahr(e, "nh", j), 2)}" FormelHW="" FormelNH="" />`));
+          }
+          z.push(`      </Kriterium>`);
+        });
+        z.push(`    </Alternative>`);
+      });
+      z.push(`  </Version>`);
+    }));
+    z.push(`</Projekt>`);
+    if (werteStatt) warn.push("Formeln, Fortschreibungen und Richtwerte kennt der WiBe-Kalkulator in dieser Form nicht; übertragen werden die berechneten Beträge.");
+    herunterladen(new Blob([z.join("\r\n") + "\r\n"], { type: "application/xml" }), dateiname(".xml"));
+    zeigeBericht("Export für den WiBe-Kalkulator", [
+      `Die Datei <strong>${h(dateiname(".xml"))}</strong> enthält ${S.versionen.length} Version${S.versionen.length === 1 ? "" : "en"} mit allen Alternativen, Beträgen, Risiken, Rechenblättern, Bewertungen, Notizen und Sperren.`,
+      `Im WiBe-Kalkulator: <em>Projekt importieren</em> wählen. Dort muss der Katalog „${h(K.name)}“ vorhanden sein${istStandardKatalog() ? "" : " – exportieren Sie ihn auf der Seite „Projekt“ unter „Kriterienkatalog“ und importieren Sie ihn dort zuerst"}; beim Import wird ein eindeutiger Projektname vergeben.`,
+    ], warn);
+  }
 
   // ---------- Excel ----------
   function exportiereExcel() {
     const X = window.WibeXlsx, sp = X.spalte;
     const J = jahre(), p = S.projekt;
-    const vergeben = new Set(["übersicht", "nutzwerte", "richtwerte"]);
+    const vergeben = new Set(["übersicht", "nutzwerte", "richtwerte", "notizen", "versionsvergleich", "rechenblätter"]);
     const blattname = (n) => {
       let b = n.replace(/[\[\]:*?\/\\]/g, " ").slice(0, 31), i = 2;
       while (vergeben.has(b.toLowerCase())) { const s = ` (${i++})`; b = n.replace(/[\[\]:*?\/\\]/g, " ").slice(0, 31 - s.length) + s; }
@@ -1285,7 +1911,7 @@
       const z = [];
       const c0 = 4, cR = c0 + J.length, cSum = cR + 1, cBw = cR + 2, cBwR = cR + 3;
       const jSp = (i) => sp(c0 + i);
-      z.push([{ v: "Monetäre Bewertung – " + alt.name, s: "titel" }]);
+      z.push([{ v: "Monetäre Bewertung – " + alt.name + (istGesperrt(alt) ? " (gesperrt)" : ""), s: "titel" }]);
       z.push(["Kalkulationszinssatz", { v: zins(), s: "prozent" }, "", "Abzinsung: " + (p.abzinsung ? "ja" : "nein")]);
       z.push(["Bezugsjahr", +p.basisjahr || jetzt]);
       z.push([]);
@@ -1312,23 +1938,24 @@
                 if (fo && j > fo.ab && j <= fo.bis && ji > 0) {
                   const sf = e.formel[an][fo.ab];
                   if (sf && namenInFormel(sf).length) {
+                    if (istGesperrt(alt)) return { v, s: "eur" };   // eingefroren: Richtwert-Änderungen sollen den Stand nicht verschieben
                     try { return { f: `(${formelExcel(sf, rwRef(j, an))})*(1+${fo.p / 100})^${j - fo.ab}`, v, s: "eur" }; } catch (err) { /* unten als Kette */ }
                   }
                   return { f: `${jSp(ji - 1)}${r}*(1+${fo.p / 100})`, v, s: "eur" };
                 }
                 const fx = e && e.formel && e.formel[an][j];
-                if (fx) { try { return { f: formelExcel(fx, rwRef(j, an)), v, s: "eur" }; } catch (err) { /* als Wert exportieren */ } }
+                if (fx && !(istGesperrt(alt) && namenInFormel(fx).length)) { try { return { f: formelExcel(fx, rwRef(j, an)), v, s: "eur" }; } catch (err) { /* als Wert exportieren */ } }
                 return { v, s: "eur" };
               }),
-              { v: risiko, s: "prozent" },
+              hatRisikoJeJahr(e, an) ? "je Jahr" : { v: risiko, s: "prozent" },
               { f: `SUM(${jSp(0)}${r}:${jSp(J.length - 1)}${r})`, v: nominal(alt, c.nr, an), s: "eur" },
               { f: `${vz}SUMPRODUCT(${jSp(0)}${r}:${jSp(J.length - 1)}${r},${jSp(0)}$${faktorZeile}:${jSp(J.length - 1)}$${faktorZeile})`, v: barwert(alt, c, an), s: "eur" },
-              { f: `${sp(cBw)}${r}*(1${c.kosten ? "+" : "-"}${sp(cR)}${r})`, v: barwertRisiko(alt, c, an), s: "eur" },
+              hatRisikoJeJahr(e, an) ? { v: barwertRisiko(alt, c, an), s: "eur" } : { f: `${sp(cBw)}${r}*(1${c.kosten ? "+" : "-"}${sp(cR)}${r})`, v: barwertRisiko(alt, c, an), s: "eur" },
             ]);
           });
         });
       };
-      [GRUPPE_ENTWICKLUNG, GRUPPE_BETRIEB].forEach((g) => gruppeSchreiben(g, 0));
+      MONETAER_GRUPPEN.forEach((g) => gruppeSchreiben(g, 0));
       const letzteDaten = z.length;
       const k = kennzahlen(alt);
       const bwSp = `${sp(cBw)}${ersteDaten}:${sp(cBw)}${letzteDaten}`, anSp = `$D$${ersteDaten}:$D$${letzteDaten}`;
@@ -1365,7 +1992,7 @@
     const qRefs = {};
     QUALITATIV.forEach((g) => {
       const r = nz.length + 1;
-      nz.push(["", { v: g.kennwert, s: "fett" }, { v: g.titel + " (max. 1000)", s: "fett" }, "", ...S.alternativen.flatMap((a, ai) => {
+      nz.push(["", { v: g.kennwert, s: "fett" }, { v: `${g.titel} (max. ${alleKriterien(g).reduce((x, k) => x + k.gewicht * 10, 0)})`, s: "fett" }, "", ...S.alternativen.flatMap((a, ai) => {
         const wc = sp(5 + ai * 2);
         return ["", { f: `SUMIF($B$${nErste}:$B$${nLetzte},"${g.kennwert}",${wc}${nErste}:${wc}${nLetzte})`, v: punkte(a, g).wert, s: "fett" }];
       })]);
@@ -1377,11 +2004,13 @@
     u.push([{ v: "Wirtschaftlichkeitsbetrachtung: " + (p.name || ""), s: "titel" }]);
     u.push([]);
     [["Behörde / OE", p.behoerde], ["Projektleitung", p.projektleiter], ["Bearbeitung", p.bearbeiter], ["Kurzbeschreibung", p.bezeichnung], ...(p.notiz && p.notiz.trim() ? [["Notiz zum Projekt", { v: p.notiz, s: "wrap" }]] : []),
-      ["Kriterienkatalog", K.name], ["Betrachtungszeitraum", `${J[0]}–${J.at(-1)}`], ["Bezugsjahr", +p.basisjahr || jetzt],
+      ["Kriterienkatalog", K.name], ["Version", `${aktVersion().name} (angelegt ${datum(aktVersion().erstellt)}${versionGesperrt() ? ", gesperrt" : ""})`], ["Betrachtungszeitraum", `${J[0]}–${J.at(-1)}`], ["Bezugsjahr", +p.basisjahr || jetzt],
       ["Kalkulationszinssatz", { v: zins(), s: "prozent" }], ["Abzinsung", p.abzinsung ? "ja" : "nein"],
       ["Erstellt am", new Date().toLocaleDateString("de-DE")], ["Erstellt mit", "WiBe-App " + window.WIBE_VERSION]].forEach(([a, b]) => u.push([{ v: a, s: "fett" }, b]));
+    (p.attribute || []).filter((a) => a.name && a.wert).forEach((a) => u.push([{ v: a.name, s: "fett" }, a.wert]));
     u.push([]);
     u.push(["Kennwert", ...S.alternativen.map((a) => a.name)].map((v) => ({ v, s: "kopf" })));
+    u.push(["Status", ...S.alternativen.map((a) => (istGesperrt(a) ? "gesperrt" : "bearbeitbar"))]);
     const kw = K.kennwerte;
     u.push([kw.Kapitalwertbezeichnung + " (" + kw.Kapitalwertname + ")", ...kwRefs.map((x) => ({ f: x.kw, v: x.k.kw, s: "eur" }))]);
     u.push([kw.TeilkapitalwertbezeichnungHW + " (" + kw.TeilkapitalwertnameHW + ")", ...kwRefs.map((x) => ({ f: x.hw, v: x.k.kwH, s: "eur" }))]);
@@ -1400,6 +2029,18 @@
 
     blaetter.unshift({ name: "Übersicht", zeilen: u, breiten: [52, ...S.alternativen.map(() => 22), 22, 22, 22, 22] });
     if (S.richtwerte.length) blaetter.splice(1, 0, rwBlatt);
+    // Rechenblätter
+    const rbz = [[{ v: "Rechenblätter", s: "titel" }], [], ["Alternative", "Nr.", "Kriterium", "Position", "Größe", ...J].map((v) => ({ v, s: "kopf" }))];
+    S.alternativen.forEach((a) => MONETAER.forEach((k) => {
+      const e = a.m[k.nr];
+      if (!hatRechenblatt(e)) return;
+      e.rb.forEach((pos) => [["a", "Anzahl"], ["hw", "Betrag hw"], ["nh", "Betrag nhw"]].forEach(([f, label]) => rbz.push([a.name, k.nr, k.titel, pos.bez, label,
+        ...J.map((j) => { const c = pos.z[j]; return f === "a" ? (c ? c.a ?? 1 : 1) : { v: c ? +c[f] || 0 : 0, s: "eur" }; })])));
+      const sm = rechenblattSummen(e.rb);
+      ["hw", "nh"].forEach((an) => rbz.push([a.name, k.nr, k.titel, { v: "Summe", s: "fett" }, an === "hw" ? "haushaltswirksam" : "nicht haushaltswirksam",
+        ...J.map((j) => ({ v: sm[an][j] || 0, s: "eurFett" }))]));
+    }));
+    if (rbz.length > 3) blaetter.push({ name: "Rechenblätter", zeilen: rbz, breiten: [22, 9, 40, 24, 22, ...J.map(() => 14)], fixiert: [3, 3] });
     // Notizen
     const { posten } = notizenUebersicht();
     if (posten.length) {
@@ -1407,17 +2048,514 @@
       posten.forEach((x) => nt.push([x.art, x.alt || (x.art === "Alternative" ? x.titel : ""), x.nr || "", x.art === "Kriterium" ? x.titel.replace(/^\S+\s*/, "") : x.titel, { v: x.text, s: "wrap" }]));
       blaetter.push({ name: "Notizen", zeilen: nt, breiten: [13, 24, 10, 46, 110], fixiert: [1, 3] });
     }
+    // Versionsvergleich
+    if (S.versionen.length > 1) {
+      const { spalten, alternativen } = versionsDaten();
+      const vz = [[{ v: "Versionsvergleich", s: "titel" }], [], ["Alternative", "Kennwert", ...spalten.map((s) => s.v.name)].map((v) => ({ v, s: "kopf" }))];
+      vz.push(["", "Zeitraum", ...spalten.map((s) => `${s.jahre[0]}–${s.jahre.at(-1)}`)]);
+      vz.push(["", "Zinssatz", ...spalten.map((s) => ({ v: s.zins / 100, s: "prozent" }))]);
+      [...alternativen].forEach(([id, name]) => vergleichsZeilen().forEach(([label, f, geld]) => vz.push([name, label(), ...spalten.map((s) => {
+        const x = s.alts.get(id);
+        return x ? { v: f(x.k), s: geld ? "eur" : "std" } : "–";
+      })])));
+      blaetter.push({ name: "Versionsvergleich", zeilen: vz, breiten: [28, 34, ...spalten.map(() => 18)], fixiert: [2, 3] });
+    }
     blaetter.push({ name: "Nutzwerte", zeilen: nz, breiten: [8, 10, 60, 9, ...S.alternativen.flatMap(() => [14, 14])], fixiert: [3, 3] });
-    herunterladen(X.erzeugeXlsx(blaetter), dateiname(".xlsx"));
+    herunterladen(X.erzeugeXlsx(blaetter), dateiname((S.versionen.length > 1 ? "_" + aktVersion().name.replace(/[^\wäöüÄÖÜß\-]+/g, "_") : "") + ".xlsx"));
+  }
+
+  // ---------- Kriterienkatalog: prüfen, Austausch (XML nach katalogstruktur.dtd), wechseln, bearbeiten ----------
+  const KENNWERT_FELDER = [
+    ["Kapitalwertname", "Kapitalwert – Kurzname"], ["Kapitalwertbezeichnung", "Kapitalwert – Bezeichnung"],
+    ["TeilkapitalwertnameHW", "Teilkapitalwert hw – Kurzname"], ["TeilkapitalwertbezeichnungHW", "Teilkapitalwert hw – Bezeichnung"],
+    ["TeilkapitalwertnameNH", "Teilkapitalwert nhw – Kurzname"], ["TeilkapitalwertbezeichnungNH", "Teilkapitalwert nhw – Bezeichnung"],
+    ["Risikowertname", "Risikowert – Kurzname"], ["Risikowertbezeichnung", "Risikowert – Bezeichnung"],
+  ];
+  function katalogPruefen(kat) {
+    if (!kat || typeof kat !== "object" || !Array.isArray(kat.gruppen) || !kat.gruppen.length) throw new Error("Der Kriterienkatalog enthält keine Gruppen.");
+    if (!String(kat.name || "").trim()) throw new Error("Der Kriterienkatalog hat keinen Namen.");
+    kat.kennwerte = { ...KATALOG_STANDARD.kennwerte, ...(kat.kennwerte || {}) };
+    const knoten = (n, typ) => {
+      n.typ = typ; n.titel = String(n.titel || ""); n.info = String(n.info || "");
+      if (n.art === "gruppe") { n.kinder = Array.isArray(n.kinder) ? n.kinder : []; n.kinder.forEach((c) => knoten(c, typ)); }
+      else if (typ === 2) { n.gewicht = Math.max(0, +n.gewicht || 0); n.optionen = n.optionen && typeof n.optionen === "object" ? n.optionen : {}; }
+      else n.kosten = !!n.kosten;
+    };
+    kat.gruppen.forEach((g) => {
+      if (g.art !== "gruppe") throw new Error("Auf der obersten Ebene des Katalogs stehen nur Gruppen.");
+      knoten(g, g.typ === 2 ? 2 : 1);
+      if (g.typ === 2 && !g.kennwert) g.kennwert = "Nutzwert " + g.nr;
+    });
+    return kat;
+  }
+
+  function katalogAusXml(text) {
+    const doc = new DOMParser().parseFromString(text, "application/xml");
+    if (doc.querySelector("parsererror")) throw new Error("Die XML-Datei ist nicht lesbar.");
+    const r = doc.documentElement;
+    if (r.nodeName !== "Katalog") throw new Error("Die Datei enthält keinen Kriterienkatalog (XML des WiBe-Kalkulators).");
+    const at = (el, n) => el.getAttribute(n) || "";
+    const text1 = (el) => { const i = [...el.children].find((c) => c.nodeName === "Information"); return i ? i.textContent.replace(/\r\n?/g, "\n").trim() : ""; };
+    const knoten = (el, pfad, typ) => {
+      const nr = pfad.join("."), titel = at(el, "Bezeichnung");
+      if (el.nodeName === "Gruppe") {
+        const g = { nr, art: "gruppe", titel, typ, info: text1(el) };
+        if (el.hasAttribute("Kennwertname")) { g.kennwert = at(el, "Kennwertname"); g.kennwertTitel = at(el, "Kennwertbezeichnung"); }
+        g.kinder = [...el.children].filter((c) => c.nodeName === "Gruppe" || c.nodeName === "Kriterium")
+          .map((c, i) => knoten(c, [...pfad, at(c, "Position") || String(i + 1)], typ));
+        return g;
+      }
+      const k = { nr, art: "kriterium", titel, typ, info: text1(el) };
+      if (typ === 1) k.kosten = at(el, "Kostenkriterium") === "1";
+      else {
+        k.gewicht = +at(el, "Gewicht") || 0; k.optionen = {};
+        [...el.children].filter((c) => c.nodeName === "Optionstext" && at(c, "Bezeichnung")).forEach((o) => { k.optionen[at(o, "Faktor")] = at(o, "Bezeichnung"); });
+      }
+      return k;
+    };
+    const kennwerte = {};
+    KENNWERT_FELDER.forEach(([f]) => { if (r.hasAttribute(f)) kennwerte[f] = at(r, f); });
+    return katalogPruefen({
+      name: at(r, "Name"), titel: at(r, "Titel"), autor: at(r, "Autor"), kommentar: at(r, "Kommentar").replace(/\r\n?/g, "\n"), kennwerte,
+      gruppen: [...r.children].filter((c) => c.nodeName === "Gruppe").map((g, i) => knoten(g, [at(g, "Position") || String(i + 1)], at(g, "Bewertungstyp") === "2" ? 2 : 1)),
+    });
+  }
+
+  function katalogNachXml(kat) {
+    const att = (t) => String(t ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/\r?\n/g, "&#xD;&#xA;");
+    const inh = (t) => String(t ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\r?\n/g, "&#xD;\r\n");
+    const z = ['<?xml version="1.0" encoding="UTF-8"?>', '<!DOCTYPE Katalog PUBLIC "-//BMI KBSt//DTD WiBe Kalkulator Katalogstruktur 1.0//DE" "katalogstruktur.dtd">', ""];
+    const kw = KENNWERT_FELDER.map(([f]) => ` ${f}="${att(kat.kennwerte[f])}"`).join("");
+    z.push(`<Katalog Name="${att(kat.name)}" Titel="${att(kat.titel || kat.name)}"${kat.autor ? ` Autor="${att(kat.autor)}"` : ""}${kat.kommentar ? ` Kommentar="${att(kat.kommentar)}"` : ""}${kw}>`);
+    const knoten = (n, tiefe) => {
+      const e = "  ".repeat(tiefe), pos = n.nr.split(".").pop();
+      const info = n.info ? `${e}  <Information>${inh(n.info)}</Information>` : null;
+      if (n.art === "gruppe") {
+        z.push(`${e}<Gruppe Bewertungstyp="${n.typ}" Position="${pos}" Bezeichnung="${att(n.titel)}"${n.kennwert ? ` Kennwertname="${att(n.kennwert)}" Kennwertbezeichnung="${att(n.kennwertTitel || n.titel)}"` : ""}>`);
+        if (info) z.push(info);
+        n.kinder.forEach((c) => knoten(c, tiefe + 1));
+        z.push(`${e}</Gruppe>`);
+        return;
+      }
+      const opt = n.typ === 2 ? Array.from({ length: 11 }, (_, f) => `${e}  <Optionstext Faktor="${f}"${n.optionen[f] ? ` Bezeichnung="${att(n.optionen[f])}"` : ""} />`) : [];
+      const attr = n.typ === 1 ? ` Kostenkriterium="${n.kosten ? 1 : 0}"` : ` Gewicht="${n.gewicht}"`;
+      if (!info && !opt.length) { z.push(`${e}<Kriterium Bewertungstyp="${n.typ}" Position="${pos}" Bezeichnung="${att(n.titel)}"${attr} />`); return; }
+      z.push(`${e}<Kriterium Bewertungstyp="${n.typ}" Position="${pos}" Bezeichnung="${att(n.titel)}"${attr}>`);
+      if (info) z.push(info);
+      z.push(...opt, `${e}</Kriterium>`);
+    };
+    kat.gruppen.forEach((g) => knoten(g, 1));
+    z.push("</Katalog>", "");
+    return z.join("\r\n");
+  }
+  function katalogExportieren() {
+    const name = K.name.replace(/[^\wäöüÄÖÜß\-. ]+/g, "_").trim() || "Katalog";
+    herunterladen(new Blob([katalogNachXml(K)], { type: "application/xml" }), name + ".xml");
+  }
+
+  // Alle Stände (aktive Version und gespeicherte Versionen) mit ihren Alternativen.
+  const alleStaende = () => [{ v: aktVersion(), alts: S.alternativen }, ...S.versionen.filter((v) => v.daten).map((v) => ({ v, alts: v.daten.alternativen }))];
+  const gesperrteDaten = () => alleStaende().some(({ v, alts }) => v.gesperrt || alts.some((a) => a.gesperrt));
+  // Schlüsselt Eingaben (Beträge, Punkte, Notizen, Status) von alten auf neue Kriteriennummern um; was keine Zuordnung hat, entfällt.
+  function datenUmschluesseln(zuordnung, nurZaehlen) {
+    const verloren = new Set(), gesperrt = [];
+    const hatDaten = (f, x) => (f === "m" ? !!x && (["hw", "nh"].some((a) => Object.values(x[a] || {}).some((v) => +v)) || hatRechenblatt(x))
+      : f === "p" ? x !== undefined && x !== null : f === "n" ? !!String(x || "").trim() : false);
+    alleStaende().forEach(({ v, alts }) => alts.forEach((a) => {
+      ["m", "p", "n", "st"].forEach((f) => {
+        if (!a[f]) return;
+        const neu = {};
+        Object.keys(a[f]).forEach((nr) => {
+          const ziel = zuordnung.get(nr);
+          if (ziel) neu[ziel] = a[f][nr];
+          else if (hatDaten(f, a[f][nr])) {
+            verloren.add(nr);
+            if (v.gesperrt || a.gesperrt) gesperrt.push(`${nr}: Eingaben in „${a.name}“ (${v.name}, gesperrt)`);
+          }
+        });
+        if (!nurZaehlen) a[f] = neu;
+      });
+    }));
+    return { verloren: [...verloren], gesperrt: [...new Set(gesperrt)] };
+  }
+
+  function katalogWechseln(neu) {
+    if (neu.name === K.name && JSON.stringify(neu) === JSON.stringify(K)) return hinweis("Dieser Katalog wird bereits verwendet.");
+    if (gesperrteDaten()) return zeigeBericht("Katalog lässt sich nicht austauschen", ["Solange gesperrte Versionen oder Alternativen bestehen, bleibt der Katalog, damit sich gesperrte Ergebnisse nicht verschieben. Entsperren Sie sie zuerst oder beginnen Sie ein neues Projekt mit diesem Katalog."], []);
+    const ziel = new Map(neu.gruppen.flatMap(alleKriterien).map((k) => [k.nr, k]));
+    const zuordnung = new Map();
+    K.gruppen.flatMap(alleKriterien).forEach((k) => { const z = ziel.get(k.nr); if (z && z.typ === k.typ) zuordnung.set(k.nr, k.nr); });
+    const r = datenUmschluesseln(zuordnung, true);
+    const text = `Katalog „${neu.name}“ für dieses Projekt verwenden?\n\nEingaben werden nach der Kriteriennummer übernommen – bitte prüfen, ob die Kriterien inhaltlich zueinander passen.`
+      + (r.verloren.length ? `\n\nEingaben zu ${r.verloren.length} Kriterien, die es dort nicht gibt, gehen verloren (${r.verloren.slice(0, 6).join(", ")}${r.verloren.length > 6 ? " …" : ""}).` : "");
+    if (!confirm(text)) return;
+    datenUmschluesseln(zuordnung, false);
+    S.katalog = neu === KATALOG_STANDARD ? neu.name : neu;
+    katalogAnwenden(neu); neuBerechnen(); speichern(); neuZeichnen();
+    hinweis(`Katalog „${neu.name}“ wird verwendet.`);
+  }
+
+  // Projekt-XML, dessen Katalog fehlt: Katalogdatei nachfordern.
+  let katalogAusstehend = null;
+  function katalogNachfragen(text, name) {
+    let dlg = $("#berichtdialog"); if (dlg) dlg.remove();
+    dlg = document.createElement("dialog"); dlg.id = "berichtdialog";
+    dlg.innerHTML = `<form class="dialog" method="dialog"><h2>Katalog wird gebraucht</h2>
+      <p>Das Projekt beruht auf dem Kriterienkatalog <strong>„${h(name)}“</strong>, der hier nicht eingebaut ist.</p>
+      <p>Wählen Sie die passende Katalogdatei (XML aus dem WiBe-Kalkulator, z. B. aus dessen Ordner mit den Kriterienkatalogen). Danach wird das Projekt übernommen.</p>
+      <div class="dialog-knoepfe"><span class="platz"></span><button class="btn" value="abbrechen">Abbrechen</button><button class="btn primaer" type="button" data-katdatei>Katalogdatei wählen …</button></div></form>`;
+    document.body.appendChild(dlg);
+    $("[data-katdatei]", dlg).addEventListener("click", () => { katalogAusstehend = { text, name }; dlg.close(); $("#katalogwahl").click(); });
+    dlg.addEventListener("close", () => dlg.remove());
+    dlg.showModal();
+  }
+  function projektXmlUebernehmen(text, kat) {
+    const r = importiereOriginal(text, kat);
+    S = pruefen(r.S);
+    neuBerechnen();
+    ui.alt = r.uiAlt; ui.kat = null; speichern(); geheZu("ergebnis");
+    zeigeBericht("Aus dem WiBe-Kalkulator übernommen", r.absaetze, r.punkte);
+  }
+  $("#katalogwahl").addEventListener("change", async (ev) => {
+    const f = ev.target.files[0];
+    ev.target.value = "";
+    const ausstehend = katalogAusstehend; katalogAusstehend = null;
+    if (!f) return;
+    try {
+      const text = await f.text();
+      let kat = /^﻿?\s*</.test(text) ? katalogAusXml(text) : katalogPruefen(JSON.parse(text));
+      if (kat.name === KATALOG_STANDARD.name) kat = KATALOG_STANDARD;
+      if (ausstehend) {
+        if (kat.name !== ausstehend.name) throw new Error(`Die Datei enthält den Katalog „${kat.name}“, das Projekt braucht „${ausstehend.name}“.`);
+        return projektXmlUebernehmen(ausstehend.text, kat);
+      }
+      katalogWechseln(kat);
+    } catch (e) { alert("Der Katalog konnte nicht geladen werden: " + e.message); }
+  });
+
+  function katalogKarte() {
+    const n = K.gruppen.flatMap(alleKriterien).length;
+    return `<section class="karte"><h2>Kriterienkatalog</h2>
+      <p class="kat-name"><strong>${h(K.name)}</strong> <span class="kat-art ${istStandardKatalog() ? "" : "eigen"}">${istStandardKatalog() ? "Standardkatalog" : "eigener Katalog"}</span></p>
+      <p class="untertitel">${K.gruppen.length} Hauptgruppen (${MONETAER_GRUPPEN.length} monetär, ${QUALITATIV.length} Nutzwert${QUALITATIV.length ? ": " + QUALITATIV.map((g) => h(g.kennwert)).join(", ") : ""}) mit ${n} Kriterien.
+        Mit einem eigenen Katalog passen Sie Kriterien, Gewichte und Erläuterungen an andere Anwendungsfälle an. Der Katalog wird mit dem Projekt gespeichert.</p>
+      <div class="knopfgruppe"><button class="btn" data-aktion="kat-bearbeiten">Katalog bearbeiten</button>
+        <button class="btn" data-aktion="kat-laden" title="Katalog-XML des WiBe-Kalkulators (z. B. 4.1 oder Migration) oder ein mit dieser App exportierter Katalog">Katalog laden …</button>
+        <button class="btn" data-aktion="kat-export" title="Im Format des WiBe-Kalkulators – dort über Katalog importieren einlesbar">Als XML exportieren</button>
+        ${istStandardKatalog() ? "" : `<button class="btn" data-aktion="kat-standard">Standardkatalog 5.0 verwenden</button>`}</div></section>`;
+  }
+
+  // ---- Editor: arbeitet auf einer Kopie (ui.kat.kat); jeder Knoten trägt eine interne Kennung (_id),
+  // jedes vorhandene Kriterium zusätzlich seine bisherige Nummer (_alt), damit Eingaben beim Umnummerieren mitwandern.
+  function katalogNummerieren(kat) {
+    const walk = (liste, pfad) => liste.forEach((n, i) => { n.nr = [...pfad, i + 1].join("."); if (n.kinder) walk(n.kinder, [...pfad, i + 1]); });
+    walk(kat.gruppen, []);
+  }
+  const katalogBereinigt = (kat) => JSON.parse(JSON.stringify(kat, (key, v) => (key === "_id" || key === "_alt" ? undefined : v)));
+  function katalogEditorOeffnen() {
+    const kat = klon(K);
+    const walk = (n) => { n._id = neueId(); if (n.art === "kriterium") n._alt = n.nr; (n.kinder || []).forEach(walk); };
+    kat.gruppen.forEach(walk);
+    ui.kat = { kat, offen: new Set(), geaendert: false, fokus: null };
+    geheZu("katalog");
+  }
+  function editorKnoten(id) {
+    let t = null;
+    const walk = (liste, top) => liste.forEach((n) => { if (t) return; if (n._id === id) t = { n, liste, top: top || n }; else if (n.kinder) walk(n.kinder, top || n); });
+    walk(ui.kat.kat.gruppen, null);
+    return t;
+  }
+  const neuesKriterium = (typ) => ({ _id: neueId(), art: "kriterium", titel: "", typ, info: "", ...(typ === 1 ? { kosten: true } : { gewicht: 0, optionen: {} }) });
+  const gewichtSumme = (g) => alleKriterien(g).reduce((s, k) => s + (+k.gewicht || 0), 0);
+  const kurzVorschlag = (g) => (KURZTITEL[g.titel] || [g.titel || "Kurzname"])[0];
+
+  function katalogFehler(kat) {
+    const fehler = [], warn = [];
+    if (!String(kat.name || "").trim()) fehler.push("Der Katalog braucht einen Namen.");
+    if (!kat.gruppen.length) fehler.push("Der Katalog braucht mindestens eine Hauptgruppe.");
+    const kennwerte = new Set();
+    const pruefe = (n) => {
+      if (!n.titel.trim()) fehler.push(`${n.nr}: Die Bezeichnung fehlt.`);
+      if (n.art === "gruppe") { if (!n.kinder.length) fehler.push(`${n.nr} ${n.titel || ""}: Die Gruppe enthält noch keine Kriterien.`); n.kinder.forEach(pruefe); }
+      else if (n.typ === 2 && !(Number.isInteger(n.gewicht) && n.gewicht >= 0)) fehler.push(`${n.nr}: Das Gewicht muss eine ganze Zahl ab 0 sein.`);
+    };
+    kat.gruppen.forEach((g) => {
+      pruefe(g);
+      if (g.typ !== 2) return;
+      const kw = String(g.kennwert || "").trim();
+      if (!kw) fehler.push(`${g.nr}: Der Kennwert fehlt (z. B. „WiBe Q“).`);
+      else if (kennwerte.has(kw)) fehler.push(`Der Kennwert „${kw}“ ist mehrfach vergeben.`);
+      kennwerte.add(kw);
+      const s = gewichtSumme(g);
+      if (s !== 100 && g.kinder.length) warn.push(`${g.nr} ${g.titel}: Die Gewichte ergeben ${s} statt 100 – höchstens ${s * 10} statt 1000 Punkte.`);
+    });
+    if (kat.gruppen.length && !kat.gruppen.some((g) => g.typ === 1)) warn.push("Ohne monetäre Gruppe gibt es keinen Kapitalwert.");
+    if (String(kat.name).trim() === KATALOG_STANDARD.name && JSON.stringify(katalogBereinigt(kat)) !== JSON.stringify(KATALOG_STANDARD))
+      fehler.push(`Ein geänderter Katalog braucht einen eigenen Namen – „${KATALOG_STANDARD.name}“ steht für den unveränderten Standardkatalog.`);
+    return { fehler, warn };
+  }
+  function katStatusHtml() {
+    const { fehler, warn } = katalogFehler(ui.kat.kat);
+    if (!fehler.length && !warn.length) return `<span class="kat-ok">✓ Katalog vollständig</span>`;
+    return `${fehler.length ? `<details class="kat-meldungen fehler"><summary>${fehler.length} offene${fehler.length === 1 ? "r Punkt" : " Punkte"}</summary><ul>${fehler.map((t) => `<li>${h(t)}</li>`).join("")}</ul></details>` : ""}
+      ${warn.length ? `<details class="kat-meldungen warn"><summary>${warn.length} Hinweis${warn.length === 1 ? "" : "e"}</summary><ul>${warn.map((t) => `<li>${h(t)}</li>`).join("")}</ul></details>` : ""}`;
+  }
+  function katStatusAktualisieren() {
+    const st = $("[data-katstatus]");
+    if (st) st.innerHTML = katStatusHtml();
+    $$("[data-katsumme]").forEach((el) => {
+      const t = editorKnoten(el.dataset.katsumme); if (!t) return;
+      const s = gewichtSumme(t.n);
+      el.textContent = `Summe der Gewichte: ${s}${s === 100 ? " ✓" : " – üblich sind 100"} · höchstens ${s * 10} Punkte`;
+      el.classList.toggle("warn", s !== 100);
+    });
+  }
+
+  function seiteKatalog() {
+    const kat = ui.kat.kat, offen = ui.kat.offen;
+    katalogNummerieren(kat);
+    const pfeile = (n, liste) => {
+      const i = liste.indexOf(n);
+      return `<span class="kat-pfeile"><button class="btn klein" data-kat="hoch" data-kid="${n._id}" ${i === 0 ? "disabled" : ""} aria-label="${h(n.nr)} nach oben" title="Nach oben">↑</button><button class="btn klein" data-kat="runter" data-kid="${n._id}" ${i === liste.length - 1 ? "disabled" : ""} aria-label="${h(n.nr)} nach unten" title="Nach unten">↓</button><button class="btn klein gefahr" data-kat="loeschen" data-kid="${n._id}" aria-label="${h(n.nr)} löschen" title="Löschen">✕</button></span>`;
+    };
+    const infoKnopf = (n, text) => `<button class="btn klein ${offen.has(n._id) ? "aktiv" : ""} ${n.info ? "hat" : ""}" data-kat="details" data-kid="${n._id}" aria-expanded="${offen.has(n._id)}">${text}</button>`;
+    const infoFeld = (n) => `<label class="feld kat-info"><span>Erläuterung${n.art === "kriterium" ? " (erscheint bei i)" : ""}</span><textarea rows="4" data-kid="${n._id}" data-katfeld="info">${h(n.info)}</textarea></label>`;
+    const stufen = (n) => `<div class="kat-stufen"><p class="kat-stufen-kopf">Beschreibung der Punktstufen – leere Stufen gelten als Zwischenstufen</p>${Array.from({ length: 11 }, (_, p) =>
+      `<label><span>${p}</span><input data-kid="${n._id}" data-katfeld="opt" data-opt="${p}" value="${h(n.optionen[p] || "")}" aria-label="${h(n.nr)}: Beschreibung für ${p} Punkte"></label>`).join("")}</div>`;
+    const neuKnoepfe = (g) => `<div class="kat-neu"><button class="btn klein" data-kat="neu-kriterium" data-kid="${g._id}">+ Kriterium</button><button class="btn klein" data-kat="neu-gruppe" data-kid="${g._id}">+ Untergruppe</button></div>`;
+    const knoten = (n, liste, tiefe) => {
+      if (n.art === "gruppe") {
+        return `<div class="kat-knoten gruppe">
+          <div class="kat-zeile"><span class="knr">${n.nr}</span><input class="kat-titel" data-kid="${n._id}" data-katfeld="titel" value="${h(n.titel)}" placeholder="Bezeichnung der Untergruppe" aria-label="Bezeichnung ${h(n.nr)}">
+            ${infoKnopf(n, "Erläuterung")}${pfeile(n, liste)}</div>
+          ${offen.has(n._id) ? infoFeld(n) : ""}
+          <div class="kat-kinder">${n.kinder.map((c) => knoten(c, n.kinder, tiefe + 1)).join("")}</div>${neuKnoepfe(n)}</div>`;
+      }
+      return `<div class="kat-knoten kriterium">
+        <div class="kat-zeile">${n.typ === 1 ? `<span class="kn ${n.kosten ? "k" : "n"}" aria-hidden="true">${n.kosten ? "K" : "N"}</span>` : ""}<span class="knr">${n.nr}</span>
+          <input class="kat-titel" data-kid="${n._id}" data-katfeld="titel" value="${h(n.titel)}" placeholder="Bezeichnung des Kriteriums" aria-label="Bezeichnung ${h(n.nr)}">
+          ${n.typ === 1 ? `<select data-kid="${n._id}" data-katfeld="kosten" aria-label="${h(n.nr)}: Kosten oder Nutzen"><option value="1" ${n.kosten ? "selected" : ""}>Kosten</option><option value="0" ${n.kosten ? "" : "selected"}>Nutzen</option></select>`
+            : `<label class="kat-gewicht"><span>Gewicht</span><input type="number" min="0" max="100" step="1" data-kid="${n._id}" data-katfeld="gewicht" value="${h(n.gewicht)}"></label>`}
+          ${infoKnopf(n, n.typ === 2 ? "Erläuterung & Stufen" : "Erläuterung")}${pfeile(n, liste)}</div>
+        ${offen.has(n._id) ? infoFeld(n) + (n.typ === 2 ? stufen(n) : "") : ""}</div>`;
+    };
+    const gruppen = kat.gruppen.map((g) => `<section class="karte kat-gruppe">
+      <div class="kat-kopf"><span class="knr">${g.nr}</span><input class="kat-titel gross" data-kid="${g._id}" data-katfeld="titel" value="${h(g.titel)}" placeholder="Bezeichnung der Hauptgruppe" aria-label="Bezeichnung der Hauptgruppe ${g.nr}">
+        <span class="kat-typ ${g.typ === 1 ? "m" : "q"}">${g.typ === 1 ? "monetär" : "Nutzwert"}</span>${pfeile(g, kat.gruppen)}</div>
+      <div class="raster3">
+        <label class="feld"><span>Kurzname im Menü</span><input data-kid="${g._id}" data-katfeld="kurz" value="${h(g.kurz || "")}" placeholder="${h(kurzVorschlag(g))}"></label>
+        ${g.typ === 2 ? `<label class="feld"><span>Kennwert (Kurzname)</span><input data-kid="${g._id}" data-katfeld="kennwert" value="${h(g.kennwert || "")}" placeholder="z. B. WiBe Q"></label>
+          <label class="feld"><span>Kennwert (Bezeichnung)</span><input data-kid="${g._id}" data-katfeld="kennwertTitel" value="${h(g.kennwertTitel || "")}" placeholder="z. B. Qualitativ-strategischer Nutzen"></label>` : ""}
+      </div>
+      ${g.typ === 2 ? `<p class="kat-summe" data-katsumme="${g._id}"></p>` : ""}
+      <div class="kat-zeile">${infoKnopf(g, "Erläuterung zur Hauptgruppe")}</div>${offen.has(g._id) ? infoFeld(g) : ""}
+      <div class="kat-kinder oben">${g.kinder.map((c) => knoten(c, g.kinder, 1)).join("")}</div>${neuKnoepfe(g)}</section>`).join("");
+    setTimeout(() => {
+      katStatusAktualisieren();
+      if (ui.kat && ui.kat.fokus) {
+        const el = $(`[data-kid="${ui.kat.fokus}"][data-katfeld="titel"]`);
+        ui.kat.fokus = null;
+        if (el) { el.scrollIntoView({ block: "center" }); el.focus(); }
+      }
+    });
+    return `<header class="seitenkopf"><h1>Kriterienkatalog bearbeiten</h1>
+      <p>Passen Sie Gruppen, Kriterien, Gewichte und Erläuterungen an. Die Nummern vergibt die App selbst; vorhandene Eingaben wandern beim Verschieben mit.
+        Änderungen gelten erst nach <strong>Übernehmen</strong> – für dieses Projekt. Über „Als XML exportieren“ steht der Katalog auch anderen Projekten und dem WiBe-Kalkulator zur Verfügung.</p></header>
+      <div class="werkzeugleiste klebend kat-leiste"><div class="kat-status" data-katstatus></div>
+        <div class="knopfgruppe"><button class="btn" data-kat="verwerfen">Verwerfen</button><button class="btn primaer" data-kat="uebernehmen">Änderungen übernehmen</button></div></div>
+      <section class="karte"><h2>Allgemein</h2><div class="raster2">
+        <label class="feld"><span>Name des Katalogs</span><input data-katmeta="name" value="${h(kat.name)}"><small>Unter diesem Namen erkennt auch der WiBe-Kalkulator den Katalog.</small></label>
+        <label class="feld"><span>Autor / Herausgeber</span><input data-katmeta="autor" value="${h(kat.autor || "")}"></label></div>
+        <label class="feld"><span>Kommentar</span><textarea data-katmeta="kommentar" rows="3">${h(kat.kommentar || "")}</textarea></label>
+        <details class="kat-kennwerte"><summary>Bezeichnungen der Kapitalwerte</summary><div class="raster2">${KENNWERT_FELDER.map(([f, label]) =>
+          `<label class="feld"><span>${h(label)}</span><input data-katmeta="kw:${f}" value="${h(kat.kennwerte[f] || "")}"></label>`).join("")}</div></details></section>
+      ${gruppen}
+      <div class="kat-neu haupt"><button class="btn" data-kat="neu-haupt" data-typ="1">+ Monetäre Hauptgruppe</button><button class="btn" data-kat="neu-haupt" data-typ="2">+ Nutzwert-Hauptgruppe</button></div>
+      <div class="weiter"><button class="btn" data-kat="verwerfen">Verwerfen</button><button class="btn primaer" data-kat="uebernehmen">Änderungen übernehmen</button></div>`;
+  }
+
+  function katEingabe(el) {
+    const kat = ui.kat.kat;
+    if (el.dataset.katmeta) {
+      const f = el.dataset.katmeta;
+      if (f.startsWith("kw:")) kat.kennwerte[f.slice(3)] = el.value; else kat[f] = el.value;
+    } else {
+      const t = editorKnoten(el.dataset.kid);
+      if (!t) return;
+      const n = t.n, f = el.dataset.katfeld;
+      if (f === "gewicht") n.gewicht = el.value === "" ? 0 : Number(el.value);
+      else if (f === "kosten") {
+        n.kosten = el.value === "1";
+        const kn = el.parentNode.querySelector(".kn");
+        if (kn) { kn.className = "kn " + (n.kosten ? "k" : "n"); kn.textContent = n.kosten ? "K" : "N"; }
+      } else if (f === "opt") { if (el.value.trim()) n.optionen[el.dataset.opt] = el.value; else delete n.optionen[el.dataset.opt]; }
+      else if (f === "kurz") { if (el.value.trim()) n.kurz = el.value; else delete n.kurz; }
+      else n[f] = el.value;
+    }
+    ui.kat.geaendert = true;
+    katStatusAktualisieren();
+  }
+
+  function katAktion(a, id, typ) {
+    const kat = ui.kat.kat;
+    if (a === "verwerfen") {
+      if (!ui.kat.geaendert || confirm("Änderungen am Katalog verwerfen?")) { ui.kat = null; geheZu("projekt"); }
+      return;
+    }
+    if (a === "uebernehmen") return katalogUebernehmen();
+    if (a === "neu-haupt") {
+      const g = { _id: neueId(), art: "gruppe", titel: "", typ: +typ, info: "", kinder: [] };
+      if (+typ === 2) { g.kennwert = ""; g.kennwertTitel = ""; }
+      kat.gruppen.push(g); ui.kat.fokus = g._id;
+    } else {
+      const t = editorKnoten(id);
+      if (!t) return;
+      if (a === "details") { if (ui.kat.offen.has(id)) ui.kat.offen.delete(id); else ui.kat.offen.add(id); return neuZeichnen(); }
+      const i = t.liste.indexOf(t.n);
+      if (a === "hoch" || a === "runter") {
+        const j = i + (a === "hoch" ? -1 : 1);
+        if (j < 0 || j >= t.liste.length) return;
+        [t.liste[i], t.liste[j]] = [t.liste[j], t.liste[i]];
+      } else if (a === "loeschen") {
+        const n = t.n.art === "gruppe" ? alleKriterien(t.n).length : 0;
+        if (!confirm(`„${t.n.nr} ${t.n.titel || "(ohne Bezeichnung)"}“${n ? ` mit ${n} Kriteri${n === 1 ? "um" : "en"}` : ""} aus dem Katalog entfernen?\nEingaben dazu entfallen beim Übernehmen.`)) return;
+        t.liste.splice(i, 1);
+      } else if (a === "neu-kriterium") {
+        const k = neuesKriterium(t.n.typ); t.n.kinder.push(k); ui.kat.fokus = k._id;
+      } else if (a === "neu-gruppe") {
+        const g = { _id: neueId(), art: "gruppe", titel: "", typ: t.n.typ, info: "", kinder: [] };
+        t.n.kinder.push(g); ui.kat.fokus = g._id;
+      }
+    }
+    ui.kat.geaendert = true;
+    neuZeichnen();
+  }
+
+  function katalogUebernehmen() {
+    const kat = ui.kat.kat;
+    katalogNummerieren(kat);
+    const { fehler } = katalogFehler(kat);
+    if (fehler.length) return zeigeBericht("Der Katalog ist noch nicht vollständig", ["Bitte zuerst diese Punkte klären:"], fehler);
+    const neu = katalogPruefen(katalogBereinigt(kat));
+    if (JSON.stringify(neu) === JSON.stringify(K)) { ui.kat = null; geheZu("projekt"); return hinweis("Am Katalog hat sich nichts geändert."); }
+    const zuordnung = new Map(), vorher = new Map(K.gruppen.flatMap(alleKriterien).map((k) => [k.nr, k]));
+    const walk = (n) => { if (n.art === "kriterium") { if (n._alt) zuordnung.set(n._alt, n.nr); } else n.kinder.forEach(walk); };
+    kat.gruppen.forEach(walk);
+    const r = datenUmschluesseln(zuordnung, true), probleme = [...r.gesperrt];
+    if (gesperrteDaten()) {
+      const nachher = new Map(neu.gruppen.flatMap(alleKriterien).map((k) => [k.nr, k]));
+      zuordnung.forEach((nr, alt) => {
+        const a = vorher.get(alt), b = nachher.get(nr);
+        if (a.typ === 2 && a.gewicht !== b.gewicht) probleme.push(`${nr} ${b.titel}: Gewicht ${a.gewicht} → ${b.gewicht}`);
+        if (a.typ === 1 && a.kosten !== b.kosten) probleme.push(`${nr} ${b.titel}: Kosten/Nutzen getauscht`);
+      });
+    }
+    if (probleme.length) return zeigeBericht("Diese Änderungen sind nicht möglich", ["Es gibt gesperrte Versionen oder Alternativen; deren Ergebnisse dürfen sich nicht verschieben. Nehmen Sie diese Änderungen zurück oder entsperren Sie zuerst:"], probleme);
+    if (r.verloren.length && !confirm(`Zu ${r.verloren.length} entfernten Kriterien gibt es Eingaben (${r.verloren.slice(0, 6).join(", ")}${r.verloren.length > 6 ? " …" : ""}). Sie gehen beim Übernehmen verloren. Fortfahren?`)) return;
+    datenUmschluesseln(zuordnung, false);
+    S.katalog = neu;
+    katalogAnwenden(neu);
+    ui.kat = null; neuBerechnen(); speichern(); geheZu("projekt");
+    hinweis(`Katalog „${neu.name}“ übernommen.`);
+  }
+
+  function neuesProjektDialog() {
+    const anlegen = (kat) => { S = neuesProjekt(kat === KATALOG_STANDARD ? kat : klon(kat)); katalogAnwenden(katalogVon(S)); ui.alt = 0; ui.kat = null; speichern(); ungesichert = false; speicherStatus(); geheZu("projekt"); };
+    if (istStandardKatalog()) { if (confirm("Neues Projekt beginnen? Nicht als Datei gespeicherte Eingaben gehen verloren.")) anlegen(KATALOG_STANDARD); return; }
+    let dlg = $("#berichtdialog"); if (dlg) dlg.remove();
+    dlg = document.createElement("dialog"); dlg.id = "berichtdialog";
+    dlg.innerHTML = `<form class="dialog" method="dialog"><h2>Neues Projekt beginnen</h2>
+      <p>Nicht als Datei gespeicherte Eingaben gehen verloren. Mit welchem Kriterienkatalog?</p>
+      <div class="wahl"><label><input type="radio" name="kat" value="eigen" checked> „${h(K.name)}“ (eigener Katalog dieses Projekts)</label>
+        <label><input type="radio" name="kat" value="standard"> „${h(KATALOG_STANDARD.name)}“ (Standard)</label></div>
+      <div class="dialog-knoepfe"><span class="platz"></span><button class="btn" value="abbrechen">Abbrechen</button><button class="btn primaer" value="ok">Neues Projekt</button></div></form>`;
+    document.body.appendChild(dlg);
+    dlg.addEventListener("close", () => {
+      if (dlg.returnValue === "ok") anlegen($("input[name=kat]:checked", dlg).value === "standard" ? KATALOG_STANDARD : K);
+      dlg.remove();
+    });
+    dlg.showModal();
+  }
+
+  // ---------- Speicheroptionen ----------
+  function speicherOptionen() {
+    let dlg = $("#berichtdialog"); if (dlg) dlg.remove();
+    dlg = document.createElement("dialog"); dlg.id = "berichtdialog";
+    dlg.innerHTML = `<form class="dialog" method="dialog"><h2>Speichern</h2>
+      <label class="feld schalter"><input type="checkbox" name="auto" ${einst.autoSpeichern ? "checked" : ""}><span>Automatisch im Browser speichern</span></label>
+      <p><strong>An:</strong> Jede Änderung wird im Speicher dieses Browsers auf diesem Rechner abgelegt (localStorage). Beim nächsten Öffnen geht es dort weiter.</p>
+      <p><strong>Aus:</strong> Im Browser bleibt nichts zurück – sinnvoll an gemeinsam genutzten Rechnern oder bei vertraulichen Angaben. Beim Ausschalten wird der dort abgelegte Stand gelöscht.
+        Sichern Sie Ihre Arbeit dann mit <em>Speichern</em> als Datei; schließen Sie die Seite mit ungesicherten Änderungen, fragt der Browser nach.</p>
+      <p class="hinweis klein">Unabhängig davon enthält eine mit „Speichern“ erzeugte .wibe.json-Datei immer das vollständige Projekt.</p>
+      <div class="dialog-knoepfe"><span class="platz"></span><button class="btn" value="abbrechen">Abbrechen</button><button class="btn primaer" value="ok">Übernehmen</button></div></form>`;
+    document.body.appendChild(dlg);
+    dlg.addEventListener("close", () => {
+      const an = $("input[name=auto]", dlg).checked;
+      dlg.remove();
+      if (dlg.returnValue !== "ok" || an === einst.autoSpeichern) return;
+      einst.autoSpeichern = an;
+      try { localStorage.setItem(EINSTELLUNGEN_SCHLUESSEL, JSON.stringify(einst)); } catch (e) { /* ohne Speicher gilt die Einstellung nur bis zum Schließen */ }
+      if (an) { speichern(); hinweis("Automatisches Speichern ist an."); }
+      else { clearTimeout(speicherTimer); try { localStorage.removeItem(SPEICHER_SCHLUESSEL); } catch (e) { /* nichts abgelegt */ } ungesichert = true; speicherStatus(); hinweis("Automatisches Speichern ist aus; der Stand im Browser wurde gelöscht. Bitte als Datei speichern."); }
+    });
+    dlg.showModal();
+  }
+
+  // ---------- Impressum und Datenschutz ----------
+  function impressumDialog(teil) {
+    const I = window.WIBE_IMPRESSUM || {};
+    const zeilen = (t) => h(t).replace(/\n/g, "<br>");
+    const angaben = [["Vertreten durch", I.vertreten], ["Kontakt", I.kontakt], ["Verantwortlich für den Inhalt", I.verantwortlich]].filter(([, v]) => v && String(v).trim());
+    const impressum = `<h2>Impressum</h2>
+      ${I.anbieter && String(I.anbieter).trim() ? `<h3>Angaben gemäß § 5 DDG</h3><p>${zeilen(I.anbieter)}${I.anschrift ? "<br>" + zeilen(I.anschrift) : ""}</p>
+        ${angaben.map(([k, v]) => `<p><strong>${k}:</strong><br>${zeilen(v)}</p>`).join("")}${I.zusatz ? `<p>${zeilen(I.zusatz)}</p>` : ""}`
+        : `<p class="sperrhinweis"><span>Es sind noch keine Anbieterangaben hinterlegt. Wer die App anderen bereitstellt (Internet oder Intranet), trägt sie in die Datei <code>impressum.js</code> ein. Für die eigene, lokale Nutzung ist kein Impressum nötig.</span></p>`}
+      <h3>Über diese App</h3>
+      <p>WiBe-App ${h(window.WIBE_VERSION)} – ein Hilfsmittel für Wirtschaftlichkeitsbetrachtungen nach der Methode WiBe (Konzept WiBe 5.0). Sie ist kein amtliches Produkt und steht in keiner Verbindung zu den Herausgebern des WiBe-Konzepts oder des WiBe-Kalkulators.</p>
+      <p>Verwendeter Kriterienkatalog: ${h(K.name)}${K.autor ? ` (${h(K.autor)})` : ""}. Personal- und Sachkostensätze der Vorlage Bund: BMF-Rundschreiben zu den Personal- und Sachkosten 2025.</p>
+      <h3>Haftung</h3>
+      <p>Die Berechnungen wurden sorgfältig umgesetzt und nachgeprüft. Für Richtigkeit und Vollständigkeit der Ergebnisse wird keine Gewähr übernommen. Maßgeblich sind die geltenden Vorgaben, etwa § 7 BHO bzw. die Landeshaushaltsordnung und die zugehörigen Verwaltungsvorschriften. Prüfen Sie Ergebnisse vor ihrer Verwendung.</p>`;
+    const datenschutz = `<h2>Datenschutz</h2>
+      <p>Die App läuft vollständig in Ihrem Browser. Eingaben werden an keinen Server übertragen; es gibt keine Cookies, kein Tracking und keine Inhalte von Drittanbietern.</p>
+      <h3>Speicherung im Browser</h3>
+      <p>Automatisches Speichern ist derzeit <strong>${einst.autoSpeichern ? "an" : "aus"}</strong>. ${einst.autoSpeichern
+        ? "Das Projekt liegt im lokalen Speicher (localStorage) dieses Browsers auf diesem Gerät und bleibt dort, bis Sie die Option ausschalten oder die Browserdaten löschen."
+        : "Projektdaten werden nicht im Browser abgelegt und sind nach dem Schließen der Seite weg, sofern Sie sie nicht als Datei gespeichert haben."}
+        Gespeichert wird außerdem nur diese Einstellung selbst.</p>
+      <p><button class="btn klein" type="button" data-optionen>Speicheroptionen …</button></p>
+      <h3>Dateien</h3>
+      <p>Dateien (.wibe.json, Excel, XML) entstehen nur, wenn Sie Speichern oder einen Export wählen, und liegen dort, wo Ihr Browser Downloads ablegt.</p>
+      <h3>Bereitstellung über einen Webserver</h3>
+      <p>Wird die App über einen Webserver aufgerufen, verarbeitet dessen Betreiber beim Abruf technisch notwendige Daten wie IP-Adresse und Zeitpunkt in seinen Protokollen. Auskunft dazu gibt der Anbieter (siehe Impressum).</p>
+      ${I.datenschutzKontakt && String(I.datenschutzKontakt).trim() ? `<h3>Ansprechpartner für Datenschutz</h3><p>${zeilen(I.datenschutzKontakt)}</p>` : ""}`;
+    let dlg = $("#berichtdialog"); if (dlg) dlg.remove();
+    dlg = document.createElement("dialog"); dlg.id = "berichtdialog"; dlg.className = "rechtliches";
+    dlg.innerHTML = `<form class="dialog" method="dialog"><div class="segment" role="tablist">
+        <button type="button" role="tab" data-teil="impressum" class="${teil === "impressum" ? "aktiv" : ""}" aria-selected="${teil === "impressum"}">Impressum</button>
+        <button type="button" role="tab" data-teil="datenschutz" class="${teil === "datenschutz" ? "aktiv" : ""}" aria-selected="${teil === "datenschutz"}">Datenschutz</button></div>
+      <div class="rechtstext">${teil === "datenschutz" ? datenschutz : impressum}</div>
+      <div class="dialog-knoepfe"><span class="platz"></span><button class="btn primaer" value="ok">Schließen</button></div></form>`;
+    document.body.appendChild(dlg);
+    dlg.addEventListener("click", (ev) => {
+      const t = ev.target.closest("[data-teil]");
+      if (t) { dlg.close(); impressumDialog(t.dataset.teil); }
+      if (ev.target.closest("[data-optionen]")) { dlg.close(); speicherOptionen(); }
+    });
+    dlg.addEventListener("close", () => dlg.remove());
+    dlg.showModal();
   }
 
   // ---------- Start ----------
   $("#katalogname").textContent = K.name;
   $("#version").textContent = "v" + window.WIBE_VERSION;
   neuBerechnen();
-  window.addEventListener("beforeunload", () => { try { localStorage.setItem(SPEICHER_SCHLUESSEL, JSON.stringify(S)); } catch (e) {} });
+  speicherStatus();
+  window.addEventListener("beforeunload", (ev) => {
+    if (einst.autoSpeichern) { try { localStorage.setItem(SPEICHER_SCHLUESSEL, JSON.stringify(S)); } catch (e) { /* voll */ } return; }
+    if (ungesichert) { ev.preventDefault(); ev.returnValue = ""; }
+  });
   render();
 
   // Für Tests
-  window.WibeApp = { get zustand() { return S; }, set zustand(v) { S = pruefen(v); render(); }, kennzahlen, exportiereExcel, geheZu };
+  window.WibeApp = { get zustand() { return S; }, set zustand(v) { S = pruefen(v); render(); }, kennzahlen, exportiereExcel, geheZu, katalogAusXml, katalogNachXml, get katalog() { return K; } };
 })();

@@ -60,8 +60,11 @@ button, input, textarea, select { font: inherit; color: inherit; }
 
 /* Rahmen */
 .rahmen { display: grid; grid-template-columns: 250px minmax(0, 1fr); min-height: calc(100vh - 57px); }
-.navigation { border-right: 1px solid var(--linie); background: var(--flaeche); padding: 18px 12px; }
-.navigation ol { list-style: none; margin: 0; padding: 0; position: sticky; top: 75px; }
+.seitenspalte { border-right: 1px solid var(--linie); background: var(--flaeche); padding: 18px 12px; }
+.seitenspalte .klebe { position: sticky; top: 75px; }
+.navigation ol { list-style: none; margin: 0; padding: 0; }
+.rechtliches-links { margin: 18px 10px 0; font-size: .8rem; color: var(--leise); }
+.rechtliches-links .link { color: var(--leise); }
 .schritt {
   display: flex; gap: 12px; align-items: center; width: 100%; text-align: left; border: 0; background: none;
   padding: 9px 10px; border-radius: 8px; cursor: pointer; margin-bottom: 2px;
@@ -289,15 +292,15 @@ td.fort-sp { padding: 0 2px; }
 .lz.abgeleitet { border: 1px dashed #c3ccd7; }
 
 /* Dialog */
-dialog#fortdialog, dialog#rwdialog {
+dialog#fortdialog, dialog#rwdialog, dialog#rbdialog, dialog#berichtdialog {
   border: 0; border-radius: 12px; padding: 0; width: min(620px, 94vw); box-shadow: 0 10px 40px rgba(20, 35, 50, .25);
   /* fest oben verankert statt vertikal zentriert, damit die Knöpfe immer erreichbar sind */
   position: fixed; inset: 4vh 0 auto 0; margin: 0 auto; max-height: 92vh; overflow-y: auto;
 }
-dialog#fortdialog .dialog-knoepfe, dialog#rwdialog .dialog-knoepfe { position: sticky; bottom: -22px; background: #fff; padding: 12px 0 4px; margin-bottom: -4px; }
+dialog#fortdialog .dialog-knoepfe, dialog#rwdialog .dialog-knoepfe, dialog#rbdialog .dialog-knoepfe, dialog#berichtdialog .dialog-knoepfe { position: sticky; bottom: -22px; background: #fff; padding: 12px 0 4px; margin-bottom: -4px; }
 dialog#fortdialog .feld, dialog#rwdialog .feld { margin-bottom: 10px; }
 dialog#fortdialog .feld small, dialog#rwdialog .feld small { font-size: .76rem; }
-dialog#fortdialog::backdrop, dialog#rwdialog::backdrop { background: rgba(20, 35, 50, .35); }
+dialog#fortdialog::backdrop, dialog#rwdialog::backdrop, dialog#rbdialog::backdrop, dialog#berichtdialog::backdrop { background: rgba(20, 35, 50, .35); }
 .dialog { padding: 22px 24px; }
 .dialog h2 { margin-bottom: 4px; font-size: 1.2rem; }
 .dialog select { border: 1px solid #cbd3dd; border-radius: 7px; padding: 8px 10px; background: #fff; }
@@ -356,13 +359,15 @@ input.zahl.fehler { background: var(--warn-hell); box-shadow: inset 3px 0 0 var(
 }
 @media (max-width: 800px) {
   .rahmen { grid-template-columns: 1fr; }
-  .navigation ol { position: static; display: flex; overflow-x: auto; }
+  .navigation ol { display: flex; overflow-x: auto; }
+  .seitenspalte .klebe { position: static; }
+  .rechtliches-links { display: none; }
   .schritt .txt small { display: none; }
   .raster2, .raster3 { grid-template-columns: 1fr; }
   .kopf { flex-wrap: wrap; }
 }
 @media print {
-  .kopf .aktionen, .navigation, .weiter, .werkzeugleiste, .export button { display: none; }
+  .kopf .aktionen, .seitenspalte, .weiter, .werkzeugleiste, .export button { display: none; }
   .rahmen { display: block; }
   .karte { box-shadow: none; break-inside: avoid; }
 }
@@ -426,3 +431,149 @@ dialog#rwdialog { width: min(780px, 96vw); }
 .np-alt { color: var(--leise); font-size: .85rem; }
 .np-kopf .link { margin-left: auto; font-size: .85rem; }
 .alt textarea + textarea { margin-top: 8px; }
+
+/* Sperren */
+.sperrhinweis { display: flex; gap: 12px; align-items: center; background: #eaf1f9; border: 1px solid #b4c9df; border-radius: 9px; padding: 10px 14px; margin: 0 0 12px; font-size: .92rem; }
+.sperrhinweis > :nth-child(2) { flex: 1; }
+.sperr-i { font-size: 1.1rem; }
+.sperr-aktionen { display: flex; gap: 8px; flex-wrap: wrap; }
+input.zahl.gesp { background: #eef0f3; color: #5b6672; cursor: not-allowed; }
+input.zahl.gesp:focus { box-shadow: none; border-color: #b4c9df; }
+.skala button:disabled, .fortknopf:disabled, .notizknopf:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
+.skala button:disabled:hover { background: #fff; }
+.skala button.aktiv:disabled { opacity: .85; }
+.notizanzeige.statisch { cursor: default; }
+.notizanzeige.statisch:hover { background: #fff8dc; }
+.karte.alt.gesperrt { background: #f6f9fc; border-color: #b4c9df; }
+.karte.alt.gesperrt input[readonly], .karte.alt.gesperrt textarea[readonly] { background: #eef0f3; color: #5b6672; cursor: not-allowed; }
+.btn.gesperrt-knopf { background: #eaf1f9; border-color: #b4c9df; }
+
+/* Versionen */
+.versionwahl { display: flex; align-items: center; gap: 8px; font-size: .85rem; color: var(--leise); }
+.versionwahl select { border: 1px solid var(--linie); border-radius: 8px; padding: 6px 8px; background: #fff; max-width: 220px; font-weight: 600; color: var(--text); }
+.versionsliste { display: grid; gap: 10px; margin-bottom: 12px; }
+.vzeile { border: 1px solid var(--linie); border-radius: 9px; padding: 10px 12px; }
+.vzeile.aktiv { border-color: var(--primaer); background: #f8fbff; }
+.vkopf { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+.vname { border: 1px solid #cbd3dd; border-radius: 7px; padding: 6px 10px; font-weight: 600; width: 260px; }
+.vinfo { color: var(--leise); font-size: .82rem; }
+.vmarke { font-size: .75rem; font-weight: 600; padding: 1px 8px; border-radius: 10px; background: #eef1f5; color: var(--leise); }
+.vmarke.aktiv { background: var(--primaer-hell); color: var(--primaer); }
+.vaktionen { display: flex; gap: 6px; margin-left: auto; flex-wrap: wrap; }
+.vzeile input[readonly], .vzeile textarea[readonly] { background: #eef0f3; color: #5b6672; }
+.vzeile textarea { min-height: 52px; }
+.vsperren { display: flex; gap: 8px; align-items: center; font-size: .9rem; }
+.vh { font-size: .98rem; margin: 14px 0 4px; }
+.delta { display: block; font-size: .75rem; font-weight: 500; }
+.delta.auf { color: var(--nutzen); }
+.delta.ab { color: var(--kosten); }
+
+/* Rechenblatt */
+td.fort-sp { white-space: nowrap; }
+.rbknopf {
+  border: 1px solid #cbd3dd; background: #fff; border-radius: 6px; padding: 4px 7px; cursor: pointer; color: var(--leise);
+  white-space: nowrap; font-size: .95rem; line-height: 1.2; margin-left: 4px;
+}
+.rbknopf:hover { border-color: var(--primaer); color: var(--primaer); }
+.rbknopf.aktiv { background: #e7f4ef; border-color: #8cc5ad; color: #1f6b4c; font-weight: 600; }
+.rbknopf small { font-size: .72rem; }
+input.zahl.rb { background: #f1f8f5; border: 1px dashed #8cc5ad; color: #1f5a41; }
+input.zahl.risiko.jejahr::placeholder { color: var(--primaer); font-style: italic; opacity: 1; }
+dialog#rbdialog { width: min(1180px, 97vw); }
+.erfassung.rb th, .erfassung.rb td { padding: 3px 5px; }
+.erfassung.rb tbody tr.rb-erste td, .erfassung.rb tbody tr.rb-erste th { border-top: 2px solid var(--linie); }
+.erfassung.rb .rb-pos { vertical-align: top; min-width: 190px; }
+.erfassung.rb .rb-bez { width: 100%; border: 1px solid #cbd3dd; border-radius: 6px; padding: 5px 8px; font-weight: 600; margin-bottom: 6px; }
+.erfassung.rb .rb-groesse { font-weight: 500; font-size: .82rem; color: var(--leise); white-space: nowrap; text-align: left; min-width: 0; padding-left: 6px; }
+.erfassung.rb input.zahl { min-width: 90px; }
+.erfassung.rb tfoot td.summe { font-weight: 600; color: var(--text); text-align: right; }
+.erfassung.rb tfoot tr:first-child td, .erfassung.rb tfoot tr:first-child th { border-top: 2px solid var(--linie); }
+
+/* Projektattribute */
+.attrliste { display: grid; gap: 6px; margin-bottom: 10px; }
+.attrzeile { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto; gap: 8px; }
+.attrzeile input { border: 1px solid #cbd3dd; border-radius: 7px; padding: 7px 10px; }
+
+/* Export / Bericht */
+.knopfgruppe.senkrecht { flex-direction: column; align-items: stretch; }
+dialog#berichtdialog { width: min(680px, 94vw); }
+.berichtliste { margin: 0 0 12px; padding-left: 20px; color: #5a4300; }
+.berichtliste li { margin: 4px 0; }
+.lz.rbz { background: #f1f8f5; border: 1px dashed #8cc5ad; }
+
+/* Monetäre Erfassung: hw und nhw je Kriterium untereinander */
+.erfassung.monetaer td.anteil, .erfassung.monetaer th.anteil { padding: 3px 4px; width: 1%; }
+.erfassung.monetaer tbody th[rowspan] { vertical-align: middle; border-bottom: 1px solid var(--linie); }
+.erfassung.monetaer td.rb-sp { vertical-align: middle; padding: 0 2px; border-bottom: 1px solid var(--linie); }
+.erfassung.monetaer tr.kr-hw td { border-top: 1px solid var(--linie); border-bottom: 1px dashed #e3e8ee; }
+.erfassung.monetaer tr.kr-nh td { border-bottom: 1px solid var(--linie); }
+.zwsumme .klein { font-size: .78rem; color: var(--leise); }
+.hinweis .anteil-tag { font-size: .7rem; padding: 0 6px; min-width: 0; }
+.erfassung.monetaer tbody th { min-width: 235px; }
+.erfassung.monetaer td.anteil { padding: 3px 2px; }
+.erfassung.monetaer td.anteil .anteil-tag { min-width: 0; padding: 1px 6px; }
+.erfassung.monetaer .krname { hyphens: manual; }
+.erfassung.monetaer td.summe { min-width: 84px; padding-right: 8px; }
+.erfassung.monetaer td.summe.bw { padding-right: 14px; }
+.erfassung.monetaer input.zahl:not(.risiko) { min-width: 80px; }
+
+/* Speicherstatus im Kopf */
+.speicherstatus { display: block; border: 0; background: none; padding: 0; color: var(--leise); font-size: .78rem; cursor: pointer; text-align: left; }
+.speicherstatus:hover { text-decoration: underline; }
+.speicherstatus.warn { color: var(--warn); font-weight: 600; }
+.speicherstatus.warn::before { content: "● "; }
+
+/* Impressum / Datenschutz */
+dialog.rechtliches .dialog { max-width: 720px; }
+.rechtstext { max-height: 62vh; overflow-y: auto; margin-top: 14px; padding-right: 6px; }
+.rechtstext h2 { margin-bottom: 8px; }
+.rechtstext h3 { font-size: .95rem; margin: 16px 0 4px; }
+.rechtstext p { margin: 4px 0 8px; }
+.dialog .wahl { display: grid; gap: 8px; margin: 10px 0 4px; }
+
+/* Kriterienkatalog */
+.kat-name { margin: 4px 0; }
+.kat-art { font-size: .75rem; font-weight: 600; padding: 2px 8px; border-radius: 10px; background: #eef1f5; color: var(--leise); margin-left: 6px; }
+.kat-art.eigen { background: var(--primaer-hell); color: var(--primaer); }
+.knopfgruppe { display: flex; flex-wrap: wrap; gap: 8px; }
+.kat-leiste { justify-content: space-between; align-items: flex-start; }
+.kat-status { flex: 1; min-width: 0; font-size: .9rem; }
+.kat-ok { color: var(--nutzen); font-weight: 600; }
+.kat-meldungen summary { cursor: pointer; font-weight: 600; }
+.kat-meldungen.fehler summary { color: var(--kosten); }
+.kat-meldungen.warn summary { color: var(--warn); }
+.kat-meldungen ul { margin: 4px 0 6px; padding-left: 20px; max-height: 30vh; overflow-y: auto; }
+.kat-gruppe .kat-kopf { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.kat-gruppe .kat-kopf .knr { font-weight: 700; font-size: 1.05rem; }
+.kat-typ { font-size: .75rem; font-weight: 600; padding: 2px 8px; border-radius: 10px; white-space: nowrap; }
+.kat-typ.m { background: var(--kosten-hell); color: var(--kosten); }
+.kat-typ.q { background: var(--primaer-hell); color: var(--primaer); }
+.kat-titel { flex: 1; min-width: 0; border: 1px solid transparent; border-radius: 6px; padding: 5px 8px; background: #f7f9fb; }
+.kat-titel:hover { border-color: #cbd3dd; }
+.kat-titel:focus { background: #fff; border-color: var(--primaer); outline: none; box-shadow: 0 0 0 3px #d6e4f2; }
+.kat-titel.gross { font-size: 1.05rem; font-weight: 600; }
+.kat-zeile { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
+.kat-zeile .knr { min-width: 58px; color: var(--leise); font-variant-numeric: tabular-nums; }
+.kat-zeile select, .kat-gewicht input { border: 1px solid #cbd3dd; border-radius: 6px; padding: 4px 6px; background: #fff; }
+.kat-gewicht { display: flex; align-items: center; gap: 6px; font-size: .85rem; color: var(--leise); }
+.kat-gewicht input { width: 70px; text-align: right; }
+.kat-pfeile { display: inline-flex; gap: 2px; }
+.kat-pfeile .btn { padding: 3px 8px; }
+.kat-zeile .btn.hat { border-color: #9fb2c8; }
+.kat-zeile .btn.aktiv { background: var(--primaer-hell); }
+.kat-kinder { margin-left: 22px; border-left: 2px solid #edf0f4; padding-left: 10px; }
+.kat-kinder.oben { margin-left: 0; border-left: 0; padding-left: 0; margin-top: 8px; border-top: 1px solid #edf0f4; padding-top: 6px; }
+.kat-knoten.gruppe > .kat-zeile .kat-titel { font-weight: 600; }
+.kat-knoten.gruppe { margin: 6px 0; }
+.kat-neu { display: flex; gap: 6px; margin: 4px 0 8px 66px; }
+.kat-neu.haupt { margin: 0 0 20px; }
+.kat-info { margin: 4px 0 8px 66px; }
+.kat-info textarea { width: 100%; resize: vertical; }
+.kat-summe { font-size: .85rem; color: var(--nutzen); margin: 0 0 6px; }
+.kat-summe.warn { color: var(--warn); font-weight: 600; }
+.kat-stufen { margin: 0 0 10px 66px; display: grid; gap: 4px; }
+.kat-stufen-kopf { margin: 0; font-size: .8rem; color: var(--leise); }
+.kat-stufen label { display: flex; align-items: center; gap: 8px; }
+.kat-stufen label span { width: 22px; text-align: right; font-weight: 600; color: var(--leise); }
+.kat-stufen input { flex: 1; border: 1px solid #cbd3dd; border-radius: 6px; padding: 4px 8px; }
+.kat-kennwerte summary { cursor: pointer; color: var(--primaer); margin-top: 6px; }
