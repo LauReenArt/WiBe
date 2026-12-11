@@ -106,3 +106,16 @@ Sprünge nicht unter den Leisten landen. Mono-Schrift für Knöpfe, Reiter, Feld
 Tabellenköpfe wie in der Vorlage. **Getestet:** Firefox headless, Projekt, Richtwerte, Betrieb, Qualitativ,
 Ergebnis in beiden Themen; Messung nach 1400 px Scrollen auf „Betrieb“: Kopfleiste 0, Seitenkopf 56,
 Tabellenkopf 112 px – klebt wie vorgesehen; beide Tabellen passen bei 1440 px. Keine Skript- oder CSP-Fehler.
+
+**0.15.0 Angleichung Stufe 3: Seitenbereich** (2026-12-11, Nutzerauftrag): Bereich D der Vorlage als `#seite`
+(rechts unter der Kopfleiste, 480 px, legt sich über den Inhalt; ab 1800 px Fensterbreite rückt der Inhalt zur
+Seite; Rechenblatt breit bis 1120 px). Darin jetzt: Erläuterung eines Kriteriums auf monetären Seiten (statt
+eingeschobener Tabellenzeile `tr.info`), Notiz zu einem Kriterium (statt Editor in der Zeile; die Zeile zeigt
+nur noch die Vorschau), Fortschreiben (statt `fortdialog`) und Rechenblatt (statt `rbdialog`). Esc/✕ schließen,
+Fokus kehrt zum Auslöser zurück; nochmaliger Klick auf denselben Auslöser schließt; Wechsel von Schritt,
+Alternative oder Projekt schließt. Auf qualitativen Seiten bleibt die Erläuterung in der vorhandenen
+Seitenleiste. **Begründung Overlay statt Spalte:** die monetäre Tabelle braucht bei 1440 px die volle Breite.
+**Getestet:** Firefox headless, Ablauf: Fortschreiben übernehmen (Werte 1.000 → 1.100 … bei 10 %), Notiz
+tippen (in `alt.n` gespeichert), Esc schließt, Vorschau in der Zeile, Erläuterung öffnen/zweiter Klick
+schließt, Rechenblatt öffnen, Schrittwechsel schließt – alles bestanden; Bildschirmfotos aller vier Bereiche
+in beiden Themen; keine Skript- oder CSP-Fehler.

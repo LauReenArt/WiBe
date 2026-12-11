@@ -47,7 +47,8 @@ html.light {
   --fokus-ring: 0 0 0 3px color-mix(in srgb, var(--acc) 30%, transparent);
   --radius: 8px;
   --kopf-h: 56px;    /* Höhe der Kopfleiste (A) */
-  --titel-h: 0px;    /* Höhe des klebenden Seitenkopfs (C1), setzt layoutMessen() in app.js */
+  --titel-h: 0px;
+  --seite-b: 480px;  /* Breite des Seitenbereichs (D) */    /* Höhe des klebenden Seitenkopfs (C1), setzt layoutMessen() in app.js */
   --schatten: 0 1px 2px var(--schatten-farbe);
   font-family: var(--sans);
   font-size: 15px;
@@ -138,6 +139,30 @@ main { padding: 26px 32px 120px; max-width: 1500px; outline: none; }
 .kennwert { font-size: .8rem; font-weight: 600; background: var(--primaer-hell); color: var(--primaer); padding: 3px 8px; border-radius: 6px; vertical-align: middle; }
 .erklaerung { margin-top: 8px; max-width: 80ch; color: var(--leise); }
 .erklaerung summary { cursor: pointer; color: var(--primaer); }
+
+/* D Seitenbereich: rechts unter der Kopfleiste; legt sich über den Inhalt, auf sehr breiten Fenstern
+   rückt der Inhalt zur Seite. Breit (Rechenblatt) bleibt immer darüber. */
+#seite {
+  position: fixed; top: var(--kopf-h); right: 0; bottom: 0; width: min(var(--seite-b), 94vw); z-index: 30;
+  display: flex; flex-direction: column; background: var(--sf); border-left: 1px solid var(--bd);
+  box-shadow: -8px 0 24px var(--schatten-farbe);
+}
+#seite[hidden] { display: none; }
+body.seite-breit #seite { width: min(1120px, calc(100vw - 200px)); }
+@media (min-width: 1800px) { body.seite-an:not(.seite-breit) .rahmen { margin-right: var(--seite-b); } }
+.mhdr { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 20px; border-bottom: 1px solid var(--bd); }
+.mhdr-titel { font-size: 1rem; font-weight: 600; }
+.mhdr-zu { background: none; border: 0; color: var(--tx2); font-size: 1.2rem; line-height: 1; cursor: pointer; padding: 4px 6px; border-radius: var(--r); }
+.mhdr-zu:hover { color: var(--tx); background: var(--sf2); }
+.mbody { flex: 1; min-height: 0; overflow: auto; padding: 14px 20px 0; }
+#seite .dialog { padding: 0; }
+#seite .untertitel { margin-top: 0; }
+#seite .hilfetext { max-height: none; }
+#seite .dialog-knoepfe { position: sticky; bottom: 0; background: var(--sf); padding: 12px 0 14px; margin-top: 8px; border-top: 1px solid var(--bd); flex-wrap: wrap; }
+#seite .notizfeld textarea { min-height: 220px; }
+#seite .vorschau table { font-size: .85rem; }
+#seite .erfassung thead th { top: 0; }   /* im Seitenbereich klebt der Kopf an dessen Oberkante */
+#seite .scroll { overflow-x: auto; }
 
 /* Karten */
 .karte { background: var(--flaeche); border: 1px solid var(--linie); border-radius: var(--radius); padding: 18px 20px; margin-bottom: 16px; box-shadow: var(--schatten); }
@@ -431,6 +456,7 @@ input.zahl.fehler { background: var(--warn-hell); box-shadow: inset 3px 0 0 var(
   .kopf .aktionen, .seitenspalte, .weiter, .werkzeugleiste, .export button { display: none; }
   .rahmen { display: block; }
   .seitentitel, .erfassung thead th { position: static; }
+  #seite { display: none; }
   .karte { box-shadow: none; break-inside: avoid; }
 }
 

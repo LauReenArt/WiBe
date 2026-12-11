@@ -41,3 +41,5 @@ python3 werkzeuge/log.py --bump minor --art Funktion "Kurzbeschreibung"
 | 2026-12-11 16:02 | 0.13.1 | Oberfläche | Ohne Anbieterangaben heißt der Link „Über die App“ statt „Impressum“ (Hinweise, Haftung, MIT-Lizenz); impressum.js im Repository wieder ohne persönliche Angaben | live |
 | 2026-12-11 16:03 | 0.13.1 | Verwaltung | Version 0.13.1 (inkl. 0.13.0) committet (e202716) und auf GitHub gepusht | live |
 | 2026-12-11 16:20 | 0.14.0 | Oberfläche | Angleichung Stufe 2: klebender Seitenkopf je Seite (Titel, Alternativen-Auswahl, Barwerte), Tabellenköpfe kleben darunter, wenn die Tabelle in die Breite passt; Knöpfe, Reiter, Feldbeschriftungen und Tabellenköpfe in Mono-Schrift wie in der Vorlage; Kopfleiste mit fester Höhe | live |
+| 2026-12-11 16:25 | 0.14.0 | Verwaltung | Version 0.14.0 committet (123a771) und auf GitHub gepusht | live |
+| 2026-12-11 16:29 | 0.15.0 | Oberfläche | Angleichung Stufe 3: Seitenbereich rechts für Erläuterung (monetäre Seiten), Notiz, Fortschreiben und Rechenblatt statt Dialogen bzw. eingeschobener Tabellenzeilen; Esc und ✕ schließen, Fokus kehrt zurück; schließt bei Schritt-, Alternativen- oder Projektwechsel | live |

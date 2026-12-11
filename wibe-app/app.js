@@ -568,20 +568,87 @@
   const seitenTitel = (titel, mitte = "", rechts = "") =>
     `<div class="seitentitel"><h1>${titel}</h1>${mitte}<span class="platz"></span>${rechts}</div>`;
 
+  // ---------- Seitenbereich (Bereich D der Vorlage) ----------
+  // Details und Editoren öffnen rechts statt in Fenstern: Erläuterung, Notiz, Fortschreiben, Rechenblatt.
+  // seiteOeffnen() liefert den Inhaltsbereich (.mbody) – er wird bei jedem Öffnen neu erzeugt, Listener daran
+  // verschwinden also mit ihm. Der Bereich ist an Schritt, Alternative und Projekt gebunden (seite.kontext);
+  // render() schließt ihn, sobald sich eines davon ändert. Esc und ✕ schließen ihn.
+  const seite = { art: null, schluessel: null, kontext: null, projekt: null, zurueck: null, zurueckSel: null, beimSchliessen: null };
+  const seitenKontext = () => `${ui.schritt}|${ui.alt}|${ui.kat ? "kat" : ""}`;
+  function seiteOeffnen({ art, schluessel = null, titel, inhalt, breit = false, zurueckSel = null, beimSchliessen = null }) {
+    if (seite.art) seiteSchliessen(true);
+    const el = $("#seite");
+    Object.assign(seite, { art, schluessel, kontext: seitenKontext(), projekt: S, zurueck: document.activeElement, zurueckSel, beimSchliessen });
+    el.innerHTML = `<div class="mhdr"><h2 class="mhdr-titel">${titel}</h2>
+      <button type="button" class="mhdr-zu" data-seitezu title="Schließen (Esc)" aria-label="Seitenbereich schließen">✕</button></div>
+      <div class="mbody"></div>`;
+    const body = $(".mbody", el);
+    body.innerHTML = inhalt;
+    el.hidden = false;
+    document.body.classList.add("seite-an");
+    document.body.classList.toggle("seite-breit", breit);
+    return body;
+  }
+  function seiteSchliessen(ohneFokus = false) {
+    if (!seite.art) return;
+    const { beimSchliessen, zurueck, zurueckSel } = seite;
+    Object.assign(seite, { art: null, schluessel: null, kontext: null, projekt: null, zurueck: null, zurueckSel: null, beimSchliessen: null });
+    vorschlaegeSchliessen();
+    const el = $("#seite");
+    el.hidden = true; el.innerHTML = "";
+    document.body.classList.remove("seite-an", "seite-breit");
+    if (beimSchliessen) beimSchliessen();
+    if (ohneFokus) return;
+    const ziel = zurueck && document.contains(zurueck) ? zurueck : zurueckSel && $(zurueckSel);
+    if (ziel) ziel.focus({ preventScroll: true });
+  }
+
+  // Erläuterung eines Kriteriums (monetäre Seiten) im Seitenbereich; nochmal klicken schließt.
+  function hilfeMarkieren(nr) {
+    $$("[data-hilfe]").forEach((b) => b.setAttribute("aria-expanded", String(b.dataset.hilfe === nr)));
+    $$("tr.kr.fokus").forEach((x) => x.classList.remove("fokus"));
+    if (nr) $$(`tr.kr[data-nr="${nr}"]`).forEach((x) => x.classList.add("fokus"));
+  }
+  function hilfeOeffnen(nr) {
+    if (seite.art === "hilfe" && seite.schluessel === nr) return seiteSchliessen();
+    const k = findeKnoten(nr); if (!k) return;
+    ui.hilfe = nr;
+    seiteOeffnen({ art: "hilfe", schluessel: nr, titel: "Erläuterung",
+      inhalt: `<p class="untertitel"><span class="knr">${h(k.nr)}</span> ${h(k.titel)}</p>
+        <div class="hilfetext">${k.info ? absaetze(k.info) : "<p>Für dieses Kriterium enthält der Katalog keine Erläuterung.</p>"}</div>`,
+      beimSchliessen: () => { ui.hilfe = null; hilfeMarkieren(null); } });
+    hilfeMarkieren(nr);
+  }
+
+  // Notiz zu einem Kriterium der aktiven Alternative bearbeiten; gespeichert wird bei jeder Eingabe (input-Listener, data-notiz).
+  function notizOeffnen(nr) {
+    const alt = aktAlt(), k = findeKnoten(nr);
+    if (!k) return;
+    if (istGesperrt(alt)) return hinweis("Diese Alternative ist gesperrt. Zum Ändern zuerst entsperren.");
+    if (seite.art === "notiz" && seite.schluessel === nr) return seiteSchliessen();
+    ui.notiz = nr;
+    const body = seiteOeffnen({ art: "notiz", schluessel: nr, titel: "Notiz / Begründung",
+      inhalt: `<p class="untertitel"><span class="knr">${h(k.nr)}</span> ${h(k.titel)} · ${h(alt.name)}</p>
+        <label class="notizfeld"><span>Notiz</span>
+        <textarea data-notiz="${h(nr)}" rows="12" placeholder="Eigene Gedanken, Annahmen, Herleitung der Zahl, offene Fragen …">${h(notizVon(alt, nr))}</textarea></label>
+        <p class="hinweis klein">Wird bei jeder Eingabe gespeichert und im Excel-Export auf dem Blatt „Notizen“ ausgegeben.</p>
+        <div class="dialog-knoepfe"><span class="platz"></span><button type="button" class="btn primaer" data-seitezu>Fertig</button></div>`,
+      zurueckSel: `[data-notizedit="${nr}"]`,
+      beimSchliessen: () => { ui.notiz = null; neuZeichnen(); } });
+    const ta = $("textarea", body);
+    ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
+  }
+
   // ---------- Seiten ----------
   // ---------- Notizen ----------
   // Je Alternative und Kriterium eine Notiz (alt.n[nr]), dazu eine Notiz je Alternative (alt.notiz) und je Projekt (projekt.notiz).
   const notizVon = (alt, nr) => (alt.n && alt.n[nr]) || "";
   function notizBereich(c, alt, sp) {
     // Notizbereich eines Kriteriums: Editor (geöffnet), Vorschau (Notiz vorhanden) oder nichts. sp: Spaltenzahl in Tabellen, sonst null.
+    // Bearbeitet wird im Seitenbereich (notizOeffnen); hier nur Vorschau bzw. Einstieg.
     const gesp = istGesperrt(alt), text = notizVon(alt, c.nr), offen = ui.notiz === c.nr && !gesp;
     let inhalt = "";
-    if (offen) {
-      inhalt = `<label class="notizfeld"><span>Notiz zu ${h(c.nr)} ${h(c.titel)} · ${h(alt.name)}</span>
-        <textarea data-notiz="${h(c.nr)}" rows="4" placeholder="Eigene Gedanken, Annahmen, Herleitung der Zahl, offene Fragen …">${h(text)}</textarea></label>
-        <div class="notiz-aktionen"><span class="hinweis klein">Wird automatisch gespeichert und im Excel-Export auf dem Blatt „Notizen“ ausgegeben.</span>
-        <button class="btn klein" data-notizedit="${h(c.nr)}">Fertig</button></div>`;
-    } else if (text && gesp) {
+    if (text && gesp) {
       inhalt = `<div class="notizanzeige statisch" title="Gesperrt"><span class="notiz-i" aria-hidden="true">✎</span><span class="notiz-text">${h(text)}</span></div>`;
     } else if (text) {
       inhalt = `<button class="notizanzeige" data-notizedit="${h(c.nr)}" title="Notiz bearbeiten"><span class="notiz-i" aria-hidden="true">✎</span><span class="notiz-text">${h(text)}</span></button>`;
@@ -782,7 +849,6 @@
         ${fortZelle(c, e, "nh")}
         ${risikoZelle(c, e, "nh")}
         <td class="summe" data-calc="nom:${c.nr}:nh"></td><td class="summe bw" data-calc="bw:${c.nr}:nh"></td></tr>
-        ${ui.hilfe === c.nr ? `<tr class="info"><td colspan="${sp}"><div class="hilfetext">${c.info ? absaetze(c.info) : "<p>Für dieses Kriterium enthält der Katalog keine Erläuterung.</p>"}</div></td></tr>` : ""}
         ${notizBereich(c, alt, sp)}`;
     }).join("");
 
@@ -938,6 +1004,7 @@
   // ---------- Rendering ----------
   function render() {
     const main = $("#inhalt");
+    if (seite.art && (seite.kontext !== seitenKontext() || seite.projekt !== S)) seiteSchliessen(true);
     if (ui.schritt === "katalog" && ui.kat) { renderNav(); main.innerHTML = seiteKatalog(); layoutAnpassen(); return; }
     let s = SCHRITTE.find((x) => x.id === ui.schritt);
     if (!s) { ui.schritt = "projekt"; s = SCHRITTE[0]; }
@@ -1249,7 +1316,6 @@
 
   document.addEventListener("keydown", (ev) => {
     const el = ev.target;
-    if (ev.key === "Escape" && el.dataset && el.dataset.notiz) { ev.preventDefault(); ui.notiz = null; neuZeichnen(); return; }
     if (vs.box && vs.el === el) {
       if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
         ev.preventDefault();
@@ -1259,6 +1325,7 @@
       if (ev.key === "Enter" || ev.key === "Tab") { ev.preventDefault(); ev.stopPropagation(); return vorschlagUebernehmen(vs.i); }
       if (ev.key === "Escape") { ev.preventDefault(); return vorschlaegeSchliessen(); }
     }
+    if (ev.key === "Escape" && seite.art && !$("dialog[open]")) { ev.preventDefault(); return seiteSchliessen(); }
     if (ev.key === " " && ev.ctrlKey && el.dataset && (el.dataset.j || el.dataset.formel !== undefined)) { ev.preventDefault(); return vorschlaegeZeigen(el, true); }
     if (el.readOnly && el.dataset && (el.dataset.j || el.dataset.risiko) && ev.key.length === 1 && !ev.ctrlKey && !ev.metaKey) {
       hinweis(istGesperrt(aktAlt()) ? "Diese Alternative ist gesperrt. Zum Ändern zuerst entsperren." : hatRechenblatt(aktAlt().m[el.dataset.nr]) ? "Dieser Wert kommt aus dem Rechenblatt. Ändern Sie ihn über ▦." : "Dieser Wert wird fortgeschrieben. Ändern Sie den Betrag im Ausgangsjahr oder die Fortschreibung über ↦.");
@@ -1276,31 +1343,24 @@
     const b = ev.target.closest("button");
     if (!b) return;
     const d = b.dataset;
+    if (d.seitezu !== undefined) return seiteSchliessen();
     if (d.kat && ui.kat) return katAktion(d.kat, d.kid, d.typ);
     if (d.schritt) return geheZu(d.schritt);
     if (d.alt !== undefined) { ui.alt = +d.alt; return render(); }
     if (d.fort) return oeffneFortDialog(d.fort, d.fortan || "hw");
     if (d.rb) return oeffneRechenblatt(d.rb);
-    if (d.notizedit) {
-      if (istGesperrt(aktAlt())) return hinweis("Diese Alternative ist gesperrt. Zum Ändern zuerst entsperren.");
-      const nr = d.notizedit;
-      ui.notiz = ui.notiz === nr ? null : nr;
-      neuZeichnen();
-      const ta = ui.notiz && $(`textarea[data-notiz="${nr}"]`);
-      if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
-      return;
-    }
+    if (d.notizedit) return notizOeffnen(d.notizedit);
     if (d.notizgehe) {
       const nr = d.notizgehe;
       geheZu(schrittVonNr(nr));
-      ui.alt = +d.i; ui.notiz = nr; render();
-      const ta = $(`textarea[data-notiz="${nr}"]`);
-      if (ta) { ta.scrollIntoView({ block: "center" }); ta.focus(); }
-      return;
+      ui.alt = +d.i; render();
+      const zeile = $(`[data-notizedit="${nr}"]`);
+      if (zeile) zeile.scrollIntoView({ block: "center" });
+      return notizOeffnen(nr);
     }
     if (d.hilfe) {
       const s = SCHRITTE.find((x) => x.id === ui.schritt);
-      if (s && s.gruppe && s.gruppe.typ === 1) { ui.hilfe = ui.hilfe === d.hilfe ? null : d.hilfe; const y = window.scrollY; render(); window.scrollTo(0, y); return; }
+      if (s && s.gruppe && s.gruppe.typ === 1) return hilfeOeffnen(d.hilfe);
       return zeigeHilfe(d.hilfe);
     }
     if (d.punkt !== undefined) {
@@ -1510,8 +1570,7 @@
     // Arbeitskopie; ohne Rechenblatt werden vorhandene Beträge als erste Position übernommen
     const rb = hatRechenblatt(e0) ? klon(e0.rb)
       : [{ bez: "Position 1", z: Object.fromEntries(J.map((j) => [j, { a: 1, hw: +(e0 && e0.hw[j]) || 0, nh: +(e0 && e0.nh[j]) || 0 }])) }];
-    let dlg = $("#rbdialog"); if (dlg) dlg.remove();
-    dlg = document.createElement("dialog"); dlg.id = "rbdialog";
+    let dlg;   // Inhaltsbereich im Seitenbereich (breit), siehe seiteOeffnen()
     const GROESSEN = [["a", "Anzahl"], ["hw", "Betrag hw (€)"], ["nh", "Betrag nhw (€)"]];
     const anzeigen = (f, v) => (f === "a" ? fmtAnzahl.format(v ?? 1) : zahlZeigen(v || 0));
     const zelle = (p, j, f) => {
@@ -1529,8 +1588,7 @@
           <th class="rb-groesse" scope="row">${label}</th>${J.map((j) => zelle(p, j, f)).join("")}</tr>`).join("")).join("")}
         </tbody><tfoot>${summenZeilen()}</tfoot></table>`;
     };
-    dlg.innerHTML = `<form class="dialog" method="dialog">
-      <h2>Rechenblatt</h2>
+    dlg = seiteOeffnen({ art: "rb", schluessel: nr, titel: "Rechenblatt", breit: true, zurueckSel: `[data-rb="${nr}"]`, inhalt: `<form class="dialog" method="dialog">
       <p class="untertitel"><span class="knr">${h(k.nr)}</span> ${h(k.titel)} · ${h(alt.name)}${nurLesen ? " · gesperrt, nur Ansicht" : ""}</p>
       <p class="hinweis klein">Jede Position wird je Jahr als Anzahl × Betrag gerechnet, getrennt nach haushaltswirksam und nicht haushaltswirksam – zum Beispiel 2 Server zu je 4.500 €. Die Summen werden als Jahresbeträge des Kriteriums übernommen.</p>
       <div class="scroll rb-tabelle"></div>
@@ -1540,8 +1598,7 @@
         <span class="platz"></span>
         <button type="button" class="btn" data-rbab>${nurLesen ? "Schließen" : "Abbrechen"}</button>
         ${nurLesen ? "" : `<button type="submit" class="btn primaer">Übernehmen</button>`}
-      </div></form>`;
-    document.body.appendChild(dlg);
+      </div></form>` });
     zeichnen();
     const form = $("form", dlg);
     form.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && ev.target.tagName === "INPUT") ev.preventDefault(); });
@@ -1569,11 +1626,11 @@
         return;
       }
       if (b.dataset.rbweg !== undefined) { rb.splice(+b.dataset.rbweg, 1); return zeichnen(); }
-      if (b.dataset.rbab !== undefined) return dlg.close();
+      if (b.dataset.rbab !== undefined) return seiteSchliessen();
       if (b.dataset.rbaus !== undefined) {
         if (!confirm("Rechenblatt aufheben? Die Beträge bleiben als feste Werte stehen.")) return;
         eintrag(alt, nr).rb = null;
-        dlg.close(); speichern(); neuZeichnen();
+        speichern(); neuZeichnen(); seiteSchliessen();
         hinweis("Rechenblatt aufgehoben – die Beträge bleiben als feste Werte stehen.");
       }
     });
@@ -1583,11 +1640,10 @@
       const e = eintrag(alt, nr);
       e.rb = rb.length ? rb : null;
       rechenblattAnwenden(e);
-      dlg.close(); speichern(); neuZeichnen();
+      speichern(); neuZeichnen(); seiteSchliessen();
       hinweis(e.rb ? `Rechenblatt übernommen (${rb.length} Position${rb.length === 1 ? "" : "en"}).` : "Rechenblatt ohne Positionen – Beträge unverändert.");
     });
-    dlg.addEventListener("close", () => dlg.remove());
-    dlg.showModal();
+    const erstes = $("input:not([readonly])", dlg); if (erstes) erstes.focus();
   }
 
   function oeffneFortDialog(nr, an) {
@@ -1598,12 +1654,9 @@
     const ersterMitWert = J.find((j) => +e[an][j]);
     const ab0 = f ? f.ab : ersterMitWert ?? J[0];
     const startText = (j) => e.formel[an][j] || zahlZeigen(e[an][j]);
-    let dlg = $("#fortdialog");
-    if (dlg) dlg.remove();
-    dlg = document.createElement("dialog");
-    dlg.id = "fortdialog";
-    dlg.innerHTML = `<form class="dialog" method="dialog">
-      <h2>Periodisch fortschreiben</h2>
+    if (seite.art === "fort" && seite.schluessel === nr + "|" + an) return seiteSchliessen();
+    const dlg = seiteOeffnen({ art: "fort", schluessel: nr + "|" + an, titel: "Periodisch fortschreiben",
+      zurueckSel: `[data-fort="${nr}"][data-fortan="${an}"]`, inhalt: `<form class="dialog" method="dialog">
       <p class="untertitel"><span class="knr">${k.nr}</span> ${h(k.titel)} · ${an === "hw" ? "haushaltswirksam" : "nicht haushaltswirksam"} · ${h(alt.name)}</p>
       <div class="raster2">
         <label class="feld"><span>Ausgangsjahr</span><select name="ab">${J.slice(0, -1).map((j) => `<option ${j === ab0 ? "selected" : ""}>${j}</option>`).join("")}</select></label>
@@ -1619,8 +1672,7 @@
         <span class="platz"></span>
         <button type="button" class="btn" data-dlg="abbrechen">Abbrechen</button>
         <button type="submit" class="btn primaer">Übernehmen</button>
-      </div></form>`;
-    document.body.appendChild(dlg);
+      </div></form>` });
     const form = $("form", dlg), fe = form.elements;
 
     const lesen = () => {
@@ -1649,18 +1701,16 @@
       if (x.start.v === null) delete e[an][x.ab]; else e[an][x.ab] = x.start.v;
       e.fort[an] = { ab: x.ab, bis: x.bis, p: x.p };
       fortAnwenden(e, an);
-      dlg.close(); speichern(); neuZeichnen();
+      speichern(); neuZeichnen(); seiteSchliessen();
       hinweis(`Fortgeschrieben: ${x.ab}–${x.bis}, ${zahlZeigen(x.p)} % pro Jahr.`);
     });
     dlg.addEventListener("click", (ev) => {
       const b = ev.target.closest("[data-dlg]");
       if (!b) return;
       if (b.dataset.dlg === "entfernen") { e.fort[an] = null; speichern(); neuZeichnen(); hinweis("Fortschreibung aufgehoben – die Beträge bleiben als feste Werte stehen."); }
-      dlg.close();
+      seiteSchliessen();
     });
-    dlg.addEventListener("close", () => dlg.remove());
     vorschau();
-    dlg.showModal();
     fe.betrag.focus(); fe.betrag.select();
   }
 

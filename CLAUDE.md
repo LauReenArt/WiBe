@@ -53,13 +53,15 @@ dessen XML-Format. Einzelplatz, kein Mehrbenutzerbetrieb; Excel-Export als Ergeb
 - **Beträge** je Kriterium und Anteil `hw`/`nh` (haushaltswirksam / nicht): `alt.m[nr][anteil][jahr]`, Eintrag über `eintrag(alt, nr)`; Formeltexte `e.formel[an][jahr]`, Fortschreibung `e.fort[an] = {ab, p, bis}`, Risiko `e.rhw`/`e.rnh` (je Jahr `e.rj[an][jahr]`), Rechenblatt `e.rb`. Notizen `alt.n`, Status je Kriterium `alt.st` (unsichtbar mitgeführt für den Kalkulator).
 - **Sperren:** Alternative oder Version gesperrt → schreibgeschützt und eingefroren; `istGesperrt()`, `sperreAktiv()`.
 - **Seitenaufbau:** jede Seite beginnt mit `seitenTitel(titelHtml, mitte, rechts)` (klebender Kopf `.seitentitel`, Bereich C1), danach `<header class="seitenkopf">` mit Beschreibung (scrollt mit; `render()` fügt Banner hinter dieses `header` ein). `layoutAnpassen()` nach jedem `render()`: setzt `--titel-h` und markiert `.scroll` mit `passt`, wenn die Tabelle in die Breite passt (nur dann kann der Tabellenkopf kleben); `ResizeObserver` hält das aktuell.
-- Meldungen: `hinweis(text)` (Toast). Dialoge: `<dialog>` mit `.dialog`, Ids `rwdialog`, `rbdialog`, `fortdialog`, `berichtdialog`.
+- **Seitenbereich (D)** `#seite` (außerhalb von `#inhalt`, übersteht `render()`): `seiteOeffnen({art, schluessel, titel, inhalt, breit, zurueckSel, beimSchliessen})` liefert den neu erzeugten `.mbody` – Listener dort anhängen, nie am `#seite` selbst. `seiteSchliessen()` (Esc, ✕, `data-seitezu`) führt `beimSchliessen` aus und setzt den Fokus zurück (`zurueckSel`, falls der Auslöser durch Neuzeichnen ersetzt wurde). `render()` schließt den Bereich bei anderem Schritt, Alternative oder Projekt (`seite.kontext`, `seite.projekt`). Arten: `hilfe` (`hilfeOeffnen`, nur monetäre Seiten – qualitative zeigen die Erläuterung in ihrer Seitenleiste), `notiz` (`notizOeffnen`), `fort`, `rb` (breit). Nach dem Übernehmen erst `neuZeichnen()`, dann `seiteSchliessen()`.
+- Meldungen: `hinweis(text)` (Toast). Echte Fenster (`<dialog>` mit `.dialog`) nur noch für Vorlage Bund (`rwdialog`), Berichte/Rückfragen, Neues Projekt, Speicheroptionen, Impressum (`berichtdialog`).
 
 ## Fallen
 - **XML des WiBe-Kalkulators:** UTF-8, CRLF; `Kriterium@Stufe` = Kriteriennummer; alle Kriterien je Alternative; Zahlen deutsch mit Tausenderpunkt („-11.111,00“), Zinssatz „2,000“; **Kosten negativ gespeichert**; Risiko je Jahr in %; Datum `JJJJ-MM-TT`; Attribut `Status` (nicht in der DTD). Formeln werden nicht exportiert (Format des Originals unbelegt). `Version@Nummer`: Original schreibt überall 1, wir fortlaufend.
 - Die DTDs des Originals liegen nur in dessen Installation, nicht im Repository.
 - `katalog-wibe50.js` ist erzeugt (`werkzeuge/katalog_konvertieren.py`, lokal); nicht von Hand ändern.
 - `einzeldatei.py` ersetzt `</script` in JS durch `<\/script`; CSS darf kein `</style` enthalten.
+- Im Seitenbereich klebt ein Tabellenkopf an dessen Oberkante (`#seite .erfassung thead th { top: 0 }`), nicht unter Kopfleiste/Seitenkopf.
 - Klebende Ebenen: Kopfleiste (`--kopf-h`, fest 56 px) → Seitenkopf (`--titel-h`, gemessen) → Tabellenköpfe/Leisten (`top: calc(var(--kopf-h) + var(--titel-h))`). Keine festen Pixelwerte für `top` verwenden. Ein Tabellenkopf klebt nicht in einem waagerecht scrollenden Rahmen (`overflow-x: auto`) – daher `.scroll.passt`.
 - Tabellen haben `border-collapse: collapse`; Linien an klebenden `th` deshalb als `box-shadow`, nicht als `border`.
 - Firefox-Bildschirmfotos nach `scrollTo` zeigen klebende Elemente falsch – Positionen stattdessen per `getBoundingClientRect` messen und einblenden. Kurz nach einem Themenwechsel sind Knöpfe noch im Farbübergang (`transition`).
@@ -102,10 +104,9 @@ Ziel ist Aussehen und Bedienung des VerfahrensHub, schrittweise über mehrere Ve
 - `wibe-app/impressum.js` bleibt **im Repository leer** (Vorlage für den Bereitsteller; Anbieter ist, wer die App anderen anbietet, nicht der Autor). Ohne `anbieter` heißt der Link „Über die App“ (`hatAnbieter()`, `impressumTitel()`), mit Angaben „Impressum“. Eigene Angaben nur in die selbst bereitgestellte Kopie, nie committen.
 
 ## Aktueller Stand
-App-Version **0.14.0** (2026-12-11), Angleichung der Oberfläche Stufe 1–2 erledigt. Dateiformat `DATEI_VERSION = 1`. Einzeldatei mit CSP läuft fehlerfrei (Firefox).
+App-Version **0.15.0** (2026-12-11), Angleichung der Oberfläche Stufe 1–3 erledigt. Dateiformat `DATEI_VERSION = 1`. Einzeldatei mit CSP läuft fehlerfrei (Firefox).
 
 ## Offene Punkte
-- Stufe 3: Seitenbereich rechts (D) für Hilfe, Notizen, Fortschreiben, Rechenblatt statt Dialogen; Esc schließt.
 - Stufe 4: Löschen mit Rückgängig statt `confirm()` (Alternative, Richtwert, Katalogknoten, Attribut); ✏/🗑-Symbole mit `title`/`aria-label`.
 - Stufe 5: Navigation einklappbar (« unten), Landkarte der Bereiche in der Hilfe.
 - Zu entscheiden: K/N weiter rot/grün (Bewertungsfarbe) oder Kennfarben.

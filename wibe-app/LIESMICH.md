@@ -103,7 +103,7 @@ Notizen halten Gedanken, Annahmen und die Herleitung von Zahlen fest. Es gibt si
 Projekt (Schritt 1), für jede Alternative (Schritt 3) und für jedes Kriterium je Alternative:
 bei den Beträgen über das Stiftsymbol ✎ in der Zeile, bei den Bewertungen über „+ Notiz /
 Begründung“. Vorhandene Notizen stehen als farbig markierte Zeile (✎) unter dem Kriterium. Gespeichert wird
-automatisch, mit `Esc` oder „Fertig“ schließt der Editor. Die Ergebnisseite listet alle Notizen
+bei jeder Eingabe; bearbeitet wird im Seitenbereich rechts, `Esc`, ✕ oder „Fertig“ schließen ihn. Die Ergebnisseite listet alle Notizen
 mit Sprung zur Stelle, der Excel-Export hat dafür das Blatt „Notizen“.
 
 ## Versionen (Fortschreiben)
